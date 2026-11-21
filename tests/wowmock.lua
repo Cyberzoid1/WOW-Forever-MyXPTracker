@@ -3,6 +3,8 @@
 local M = { T = 1795060000, gt = 500, frames = {}, printed = {} }
 M.xp, M.xpmax, M.lvl = 0, 71600, 36
 M.name, M.realm, M.zone = "Tester", "Realm", "Stranglethorn Vale"
+M.guid = "Player-9999-0ABC1234"
+function UnitGUID(unit) return unit == "player" and M.guid or nil end
 
 function time() return math.floor(M.T) end
 function GetTime() return M.gt end

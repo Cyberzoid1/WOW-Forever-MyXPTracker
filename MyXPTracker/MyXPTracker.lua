@@ -52,6 +52,7 @@ local SRC_ORDER = { "kill", "other", "quest" }   -- bottom to top; quests on top
 local SPIKE_MULT = 4        -- a single gain this many times the median gain counts as a spike (quest-sized)
 
 local PANEL_W = 300
+local function DEFAULT_POS() return { point = "TOP", rel = "TOP", x = 0, y = -4 } end
 local RECENT_COLS = { { "Level", 46 }, { "Played", 54 }, { "Real", 54 }, { "Kills", 40 }, { "Quests", 44 }, { "Deaths", 44 } }
 local PLOT_LEFT, PLOT_BOTTOM, PLOT_H = 44, 18, 60
 local PLOT_W = PANEL_W - PLOT_LEFT - 10
@@ -1200,6 +1201,7 @@ local function setGoal(n, quiet)
 end
 
 local function applyPosition()
+    frame:SetScale(db.barScale)
     frame:ClearAllPoints()
     local p = db.pos
     frame:SetPoint(p.point, UIParent, p.rel, p.x, p.y)
@@ -1281,7 +1283,7 @@ end
 local function createSettings()
     local S = CreateFrame("Frame", "MyXPTrackerSettings", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     settings = S
-    S:SetSize(300, 500)
+    S:SetSize(300, 530)
     S:SetPoint("CENTER")
     S:SetFrameStrata("DIALOG")
     S:SetToplevel(true)
@@ -1350,7 +1352,7 @@ local function createSettings()
     reset:SetPoint("TOPRIGHT", -14, -357)
     reset:SetText("Reset position")
     reset:SetScript("OnClick", function()
-        db.pos = { point = "TOP", rel = "TOP", x = 0, y = -12 }
+        db.pos = DEFAULT_POS()
         applyPosition()
     end)
 
@@ -1377,6 +1379,12 @@ local function createSettings()
     S.timer = makeCheck(S, "Show level timer on the bar (hover it for level history)", 12, -460,
         function(v) db.showTimer = v; applyAll() end)
 
+    S.scale = makeSlider(S, 18, -502, 264, 70, 150, 5, function(v)
+        db.barScale = v / 100
+        if frame then applyPosition() end
+        refreshSettings()
+    end)
+
     S:SetScript("OnShow", function() refreshSettings() end)
 end
 
@@ -1397,6 +1405,8 @@ refreshSettings = function()
     setSlider(S.recent, db.recentLevels)
     S.recent.label:SetText(string.format("Levels in history panel: |cffffffff%d|r", db.recentLevels))
     S.timer:SetChecked(db.showTimer)
+    setSlider(S.scale, math.floor(db.barScale * 100 + 0.5))
+    S.scale.label:SetText(string.format("Bar size: |cffffffff%d%%|r", math.floor(db.barScale * 100 + 0.5)))
     if not S.goal:HasFocus() then S.goal:SetText(chr.goal and tostring(chr.goal) or "") end
 end
 
@@ -1528,6 +1538,138 @@ end
 ---------------------------------------------------------------------------
 -- events & slash commands
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- character identity
+--
+-- Records are keyed by the character's GUID, which survives realm renames. Versions
+-- before 0.13.1 keyed by "Name-Realm"; when the realm name changed (or came back blank)
+-- that started a fresh, empty record. Any such records for this character are merged.
+---------------------------------------------------------------------------
+local function playerGUID()
+    local g = UnitGUID and UnitGUID("player")
+    if type(g) ~= "string" or g == "" then return nil end
+    if issecretvalue and issecretvalue(g) then return nil end
+    return g
+end
+
+-- turn a saved record into in-memory lists (either save format)
+local function loadRecord(c)
+    c.zones = c.zones or {}
+    local entries
+    if c.log then                                   -- pre-0.11 format: one table per entry
+        local saveChr, saveLog_ = chr, log
+        chr, log = c, c.log
+        backfillGameTime()
+        entries = log
+        chr, log = saveChr, saveLog_
+    else
+        entries = decodeLog(c.logs or {}, c.zones, {})
+    end
+    local rolls = c.rollupT or decodeRollups(c.rollups or {}, c.zones)
+    c.log, c.logs, c.rollups, c.rollupT = nil, nil, nil, nil   -- re-written on logout
+    return entries, rolls
+end
+
+-- table.sort isn't stable; gains in the same second must keep their order
+local function stableSortByTime(list)
+    for i, v in ipairs(list) do v._ord = i end
+    table.sort(list, function(a, b)
+        if a.t ~= b.t then return a.t < b.t end
+        return a._ord < b._ord
+    end)
+    for _, v in ipairs(list) do v._ord = nil end
+end
+
+-- fold record `c` (a later stretch of play) into `base`
+local function mergeRecord(base, entries, rolls, c, key)
+    local e2, r2 = loadRecord(c)
+    local shift = base.online or 0                  -- c's gametime clock started at 0; continue base's
+    for _, e in ipairs(e2) do e.o = (e.o or 0) + shift; entries[#entries + 1] = e end
+    for _, r in ipairs(r2) do r.o = (r.o or 0) + shift; rolls[#rolls + 1] = r end
+
+    local byLvl = {}
+    for _, l in ipairs(base.levels or {}) do byLvl[l.lvl] = l end
+    for _, l in ipairs(c.levels or {}) do
+        local have = byLvl[l.lvl]
+        if not have or (have.partial and not l.partial) then byLvl[l.lvl] = l end
+    end
+    base.levels = {}
+    for _, l in pairs(byLvl) do base.levels[#base.levels + 1] = l end
+    table.sort(base.levels, function(a, b) return a.lvl < b.lvl end)
+
+    local s1, s2 = base.levelStart, c.levelStart
+    if s2 then
+        s2.o = (s2.o or 0) + shift
+        if s1 and s1.lvl == s2.lvl then             -- same level continued: keep the earlier start
+            s1.sessions = (s1.sessions or 1) + (s2.sessions or 1)
+            s1.deaths = (s1.deaths or 0) + (s2.deaths or 0)
+            s1.exact = s1.exact or s2.exact
+        elseif not s1 or s2.lvl > s1.lvl then
+            base.levelStart = s2
+        end
+    end
+    if c.playedBase then base.playedBase, base.playedBaseO = c.playedBase, (c.playedBaseO or 0) + shift end
+    base.online = shift + (c.online or 0)
+    base.lastSeen = math.max(base.lastSeen or 0, c.lastSeen or 0)
+    base.sessionStart = c.sessionStart or base.sessionStart
+    base.goal = c.goal or base.goal
+    base.aliases = base.aliases or {}
+    base.aliases[#base.aliases + 1] = key
+    for _, a in ipairs(c.aliases or {}) do base.aliases[#base.aliases + 1] = a end
+end
+
+-- find (or create) this character's record; returns record, log, rollups, display name
+local function resolveCharacter()
+    local name = UnitName("player")
+    local realm = GetRealmName() or ""
+    local class = select(2, UnitClass("player"))
+    local level = UnitLevel("player")
+    local guid = playerGUID()
+    local key = guid or (name .. "-" .. realm)
+    local prefix = name .. "-"
+
+    local recs = {}
+    for k, c in pairs(db.chars) do
+        local mine = (k == key) or (guid and c.guid == guid)
+        if not mine and not c.guid and type(k) == "string" and k:sub(1, #prefix) == prefix
+            and (c.class == nil or c.class == class)
+            and (not c.levelStart or (c.levelStart.lvl or 0) <= level)
+            and (guid or realm == "" or k == prefix) then
+            mine = true                             -- same name + class, saved before GUID keys
+        end
+        if mine then recs[#recs + 1] = { k = k, c = c } end
+    end
+    table.sort(recs, function(a, b) return (a.c.lastSeen or 0) < (b.c.lastSeen or 0) end)
+
+    local base, entries, rolls
+    if #recs == 0 then
+        base, entries, rolls = { class = class }, {}, {}
+    else
+        base = recs[1].c
+        entries, rolls = loadRecord(base)
+        if recs[1].k ~= key then
+            base.aliases = base.aliases or {}
+            base.aliases[#base.aliases + 1] = recs[1].k
+        end
+        for i = 2, #recs do mergeRecord(base, entries, rolls, recs[i].c, recs[i].k) end
+        if #recs > 1 then
+            stableSortByTime(entries)
+            stableSortByTime(rolls)
+        end
+        for _, r in ipairs(recs) do if r.k ~= key then db.chars[r.k] = nil end end
+        if #recs > 1 then
+            local names = {}
+            for _, r in ipairs(recs) do names[#names + 1] = '"' .. r.k .. '"' end
+            print("|cff88ccffMyXPTracker:|r merged saved data for " .. name .. " (" .. table.concat(names, ", ") .. ")")
+        end
+    end
+    db.chars[key] = base
+    base.guid, base.name, base.class = guid, name, class
+    if realm ~= "" then base.realm = realm end
+    base.online = base.online or 0
+    return base, entries, rolls, name .. "-" .. (base.realm or realm)
+end
+
 local function saveLog()
     if not chr or not log then return end
     if lastEntry and not lastEntry.src then lastEntry.src = "other" end
@@ -1568,7 +1710,13 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
         db = MyXPTrackerDB
         db.chars = db.chars or {}
         db.xpNeed = db.xpNeed or {}
-        db.pos = db.pos or { point = "TOP", rel = "TOP", x = 0, y = -12 }
+        db.pos = db.pos or DEFAULT_POS()
+        if not db.posV2 then                         -- 0.13.1: default moved up from y=-12 to y=-4
+            local p = db.pos
+            if p.point == "TOP" and p.rel == "TOP" and p.x == 0 and p.y == -12 then db.pos = DEFAULT_POS() end
+            db.posV2 = true
+        end
+        db.barScale = db.barScale or 0.9
         db.spanIdx = db.spanIdx or 4
         db.smooth = db.smooth or 5
         if not db.paceV2 then db.paceHours = 3; db.paceV2 = true end   -- default moved from 2h to 3h
@@ -1581,20 +1729,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
         if db.showTimer == nil then db.showTimer = true end
         if db.gameTime == nil then db.gameTime = false end
     elseif event == "PLAYER_LOGIN" then
-        charKey = UnitName("player") .. "-" .. GetRealmName()
-        db.chars[charKey] = db.chars[charKey] or { class = select(2, UnitClass("player")) }
-        chr = db.chars[charKey]
-        chr.class = select(2, UnitClass("player"))
-        chr.online = chr.online or 0
+        chr, log, rollups, charKey = resolveCharacter()
         chr.zones = chr.zones or {}
-        if chr.log then                              -- pre-0.11 format: one table per entry
-            log = chr.log
-            backfillGameTime()
-        else
-            log = decodeLog(chr.logs or {}, chr.zones, {})
-        end
-        rollups = chr.rollupT or decodeRollups(chr.rollups or {}, chr.zones)
-        chr.log, chr.logs, chr.rollups, chr.rollupT = nil, nil, nil, nil   -- re-written on logout
         rollupOld(time())
         local nowT = time()
         if chr.lastSeen and nowT - chr.lastSeen <= SESSION_GAP then
@@ -1664,7 +1800,7 @@ SlashCmdList["MYXP"] = function(msg)
     elseif cmd == "unlock" then
         db.locked = false; print("MyXPTracker: unlocked, drag to move")
     elseif cmd == "resetpos" then
-        db.pos = { point = "TOP", rel = "TOP", x = 0, y = -12 }; applyPosition()
+        db.pos = DEFAULT_POS(); applyPosition()
     elseif cmd == "panel" then
         if panel then showPanel() else print("MyXPTracker: panel not built") end
     elseif cmd == "goal" then
@@ -1680,6 +1816,15 @@ SlashCmdList["MYXP"] = function(msg)
             refresh()
         else
             print("MyXPTracker: /mxp pace <hours per level for 100>  (currently " .. db.paceHours .. ")")
+        end
+    elseif cmd == "scale" then
+        local n = tonumber(rest)
+        if n and n >= 70 and n <= 150 then
+            db.barScale = n / 100
+            applyPosition()
+            print(string.format("MyXPTracker: bar size %d%%", n))
+        else
+            print(string.format("MyXPTracker: /mxp scale <70-150>  (currently %d%%)", math.floor(db.barScale * 100 + 0.5)))
         end
     elseif cmd == "clip" then
         db.clip = not db.clip
@@ -1701,7 +1846,7 @@ SlashCmdList["MYXP"] = function(msg)
     elseif cmd == "log" then
         print(string.format("MyXPTracker: %d log entries for %s (written to disk on /reload or logout)", #log, charKey))
     else
-        print("MyXPTracker: /mxp config | goal <lvl> | pace <hrs> | smooth <bars> | clip | history | export | export log | lock | unlock | resetpos | panel | log")
+        print("MyXPTracker: /mxp config | goal <lvl> | scale <%> | pace <hrs> | smooth <bars> | clip | history | export | export log | lock | unlock | resetpos | panel | log")
     end
     refreshSettings()
 end

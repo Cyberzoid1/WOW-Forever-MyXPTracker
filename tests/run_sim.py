@@ -11,6 +11,16 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--fixture", help="a SavedVariables MyXPTracker.lua to start from")
 args = ap.parse_args()
 
+if args.fixture and "split" in args.fixture:
+    lua = lupa.LuaRuntime()
+    lua.execute(f'package.path = "{(ROOT / "tests").as_posix()}/?.lua;" .. package.path')
+    lua.execute('M = require("wowmock")')
+    lua.execute(pathlib.Path(args.fixture).read_text(encoding="utf-8"))
+    lua.execute((ROOT / "tests" / "sim.lua").read_text())
+    lua.execute(f'RUN_SPLIT("{(ROOT / "MyXPTracker" / "MyXPTracker.lua").as_posix()}")')
+    print("FAILED CHECKS:", lua.globals().FAILS)
+    sys.exit(1 if lua.globals().FAILS else 0)
+
 lua = lupa.LuaRuntime()
 lua.execute(f'package.path = "{(ROOT / "tests").as_posix()}/?.lua;" .. package.path')
 lua.execute(f'M = require("wowmock")')

@@ -34,6 +34,7 @@ Hover it for the details.
 | `/mxp goal <level>` | ETA to a target level (`/mxp goal` clears it) |
 | `/mxp history` | print time per level in chat |
 | `/mxp export` / `/mxp export log` | copyable CSV of level history / last 5000 XP gains |
+| `/mxp scale <70-150>` | bar size in % (default 90) |
 | `/mxp pace <hours>` | score 100 = 1 level per `<hours>` |
 | `/mxp smooth <bars>` | graph trend-line smoothing |
 | `/mxp clip` | toggle cutting off quest-sized spikes in the graph |

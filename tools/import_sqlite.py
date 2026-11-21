@@ -233,6 +233,7 @@ CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY,
     name_realm TEXT UNIQUE NOT NULL,
     name TEXT, realm TEXT, class TEXT,
+    guid TEXT,                      -- permanent character id (addon 0.13.1+); survives realm renames
     current_level INTEGER,          -- level in progress at the last import
     level_started INTEGER,          -- epoch when that level began (realtime)
     level_played INTEGER,           -- gametime seconds spent at that level so far
@@ -316,23 +317,39 @@ def import_file(con, path):
     untagged_before = con.execute("SELECT COUNT(*) FROM xp_events WHERE source IS NULL").fetchone()[0]
     summary = []
     for key, c in chars.items():
-        name, _, realm = key.partition("-")
+        # 0.13.1+ keys records by GUID and keeps name/realm/aliases inside; older files key by "Name-Realm"
+        guid = c.get("guid")
+        name = c.get("name") or key.partition("-")[0]
+        realm = c.get("realm") or ("" if guid else key.partition("-")[2])
+        display = f"{name}-{realm}" if realm else name
+        aliases = [key] + as_list(c.get("aliases"))
         ls = c.get("levelStart") or {}
         online = c.get("online") or 0
-        cur.execute("""
-            INSERT INTO characters (name_realm, name, realm, class, current_level, level_started, level_played,
-                                    level_partial, level_sessions, level_deaths, goal, last_seen, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(name_realm) DO UPDATE SET
-                class=excluded.class, current_level=excluded.current_level, level_started=excluded.level_started,
-                level_played=excluded.level_played, level_partial=excluded.level_partial,
-                level_sessions=excluded.level_sessions, level_deaths=excluded.level_deaths, goal=excluded.goal,
-                last_seen=excluded.last_seen, updated_at=excluded.updated_at
-            WHERE excluded.last_seen >= COALESCE(characters.last_seen, 0)""",
-                    (key, name, realm, c.get("class"), ls.get("lvl"), ls.get("t"),
-                     int(online - ls["o"]) if "o" in ls else None, 1 if ls.get("partial") and not ls.get("exact") else 0,
-                     ls.get("sessions"), ls.get("deaths"), c.get("goal"), c.get("lastSeen"), int(time.time())))
-        cid = cur.execute("SELECT id FROM characters WHERE name_realm = ?", (key,)).fetchone()[0]
+        cid = None
+        if guid:
+            row = cur.execute("SELECT id FROM characters WHERE guid = ?", (guid,)).fetchone()
+            cid = row[0] if row else None
+        if cid is None:
+            for a in aliases + [display]:
+                row = cur.execute("SELECT id FROM characters WHERE name_realm = ?", (a,)).fetchone()
+                if row:
+                    cid = row[0]
+                    break
+        values = (name, realm, c.get("class"), ls.get("lvl"), ls.get("t"),
+                  int(online - ls["o"]) if "o" in ls else None, 1 if ls.get("partial") and not ls.get("exact") else 0,
+                  ls.get("sessions"), ls.get("deaths"), c.get("goal"), c.get("lastSeen"), int(time.time()))
+        if cid is None:
+            cur.execute("""
+                INSERT INTO characters (name_realm, name, realm, class, current_level, level_started, level_played,
+                                        level_partial, level_sessions, level_deaths, goal, last_seen, updated_at, guid)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (display,) + values + (guid,))
+            cid = cur.lastrowid
+        else:
+            cur.execute("UPDATE characters SET guid = COALESCE(guid, ?) WHERE id = ?", (guid, cid))
+            cur.execute("""
+                UPDATE characters SET name=?, realm=?, class=?, current_level=?, level_started=?, level_played=?,
+                       level_partial=?, level_sessions=?, level_deaths=?, goal=?, last_seen=?, updated_at=?
+                WHERE id = ? AND ? >= COALESCE(last_seen, 0)""", values + (cid, c.get("lastSeen") or 0))
 
         events = read_events(c)
         cur.executemany("""
@@ -360,7 +377,7 @@ def import_file(con, path):
                           1 if l.get("playedExact") else 0, 1 if l.get("partial") else 0, l.get("sessions"),
                           l.get("deaths"), l.get("kills"), l.get("quests"), l.get("xpKill"), l.get("xpQuest"),
                           l.get("xpOther"), l.get("totalPlayed"), l.get("zone"), imp) for l in lv])
-        summary.append(f"{key}: {len(events)} raw gains, {len(rolls)} rollups, {len(lv)} levels in file")
+        summary.append(f"{display}{' (' + guid + ')' if guid else ''}: {len(events)} raw gains, {len(rolls)} rollups, {len(lv)} levels in file")
 
     new = {t: count(con, t) - before[t] for t in before}
     new_untagged = con.execute("SELECT COUNT(*) FROM xp_events WHERE import_id = ? AND source IS NULL",
@@ -396,7 +413,8 @@ def write_reports(con, outdir, tz):
           "level-up, including time logged out. `*` = incomplete (tracking began part-way through the level).", ""]
     rows_csv = []
     for cid, key, klass, curlvl, lstart, lplayed, lpartial, lsess, ldeaths, goal in con.execute(
-            "SELECT id, name_realm, class, current_level, level_started, level_played, level_partial, "
+            "SELECT id, COALESCE(name || CASE WHEN COALESCE(realm, '') <> '' THEN '-' || realm ELSE '' END, name_realm), "
+            "class, current_level, level_started, level_played, level_partial, "
             "level_sessions, level_deaths, goal FROM characters ORDER BY name_realm"):
         md += [f"## {key}" + (f" ({klass.title()})" if klass else ""), ""]
         levels = con.execute("""SELECT level, started, dinged, played_seconds, real_seconds, played_exact, partial,
@@ -481,6 +499,9 @@ def main():
 
     os.makedirs(os.path.dirname(os.path.abspath(args.db)), exist_ok=True)
     con = sqlite3.connect(args.db)
+    if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'characters'").fetchone() and \
+            "guid" not in [r[1] for r in con.execute("PRAGMA table_info(characters)")]:
+        con.execute("ALTER TABLE characters ADD COLUMN guid TEXT")      # databases from before 0.13.1
     con.executescript(SCHEMA)
     for path in files:
         new, tagged, summary = import_file(con, path)

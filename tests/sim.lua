@@ -55,7 +55,8 @@ function RUN(addon, fromFixture)
     check(g2.clipped == 0, "clip off shows full scale")
     SlashCmdList.MYXP("clip")
 
-    local c = MyXPTrackerDB.chars[M.name .. "-" .. M.realm]
+    local c = MyXPTrackerDB.chars[M.guid]
+    check(c ~= nil, "character record is keyed by GUID")
     local n = { kill = 0, quest = 0, other = 0, none = 0 }
     local L = MyXPTracker.GetLog()
     for _, e in ipairs(L) do n[e.src or "none"] = n[e.src or "none"] + 1 end
@@ -148,6 +149,10 @@ function RUN(addon, fromFixture)
     SlashCmdList.MYXP("config")
     check(not S._shown, "/mxp config toggles it closed")
 
+    SlashCmdList.MYXP("scale 110")
+    check(MyXPTrackerDB.barScale == 1.1, "/mxp scale sets the bar size")
+    SlashCmdList.MYXP("scale 90")
+    check(MyXPTrackerDB.pos.y == -4 and MyXPTrackerDB.posV2, "bar sits 4px from the top by default")
     for _, cmd in ipairs({ "goal 40", "history", "export", "export log", "pace 3", "smooth 8" }) do SlashCmdList.MYXP(cmd) end
     check(true, "all spans, both time modes and slash commands ran without errors")
 end
@@ -206,7 +211,7 @@ function RUN_SESSION(addon)
     M.fire("PLAYER_LOGOUT")
     M.T = M.T + 7200; M.gt = M.gt + 7200
     M.reload(addon); SlashCmdList.MYXP("panel"); M.tick(1)
-    c = MyXPTrackerDB.chars[key]                       -- reload re-created the saved table
+    c = MyXPTrackerDB.chars[M.guid]                    -- reload re-created the saved table
     check(c.sessionStart >= M.T - 2, "a long logout starts a new session")
 end
 
@@ -251,4 +256,49 @@ function RUN_STORAGE(addon, fixtureBytes)
     local text2 = M.reload(addon)
     check(#MyXPTracker.GetRollups() == #R, "rollups survive save -> reload")
     print(string.format("  saved file with rollups only: %.1f KB", #text2 / 1024))
+end
+
+-- The realm name changed / came back blank, splitting one character into two records.
+-- Logging in must merge them into one GUID-keyed record, once.
+function RUN_SPLIT(addon)
+    local keys, big, small = {}, nil, nil
+    for k, c in pairs(MyXPTrackerDB.chars) do
+        keys[#keys + 1] = k
+        if k:sub(-1) == "-" then small = c else big = c end
+    end
+    local bigLog, smallLog = 0, 0
+    for _, ch in ipairs(big.logs) do for _ in ch:gmatch("[^\n]+") do bigLog = bigLog + 1 end end
+    for _, ch in ipairs(small.logs) do for _ in ch:gmatch("[^\n]+") do smallLog = smallLog + 1 end end
+    local bigOnline = big.online
+    print(string.format("  fixture: %d records, %d + %d gains, levels in big record: %d", #keys, bigLog, smallLog, #big.levels))
+    M.name, M.realm = "Testlock", ""              -- the blank realm name seen in game
+    M.T = small.lastSeen + 60; M.lvl, M.xp, M.xpmax = 38, 30000, 80800
+    M.load(addon); M.login(); M.tick(1)
+    local n = 0
+    for _ in pairs(MyXPTrackerDB.chars) do n = n + 1 end
+    local c = MyXPTrackerDB.chars[M.guid]
+    local L = MyXPTracker.GetLog()
+    check(n == 1 and c ~= nil, "split records merged into one GUID-keyed record")
+    check(#L == bigLog + smallLog, string.format("all %d gains kept", bigLog + smallLog))
+    local sorted, shifted = true, true
+    for i = 2, #L do if L[i].t < L[i - 1].t then sorted = false end end
+    for i = #L - smallLog + 1, #L do if L[i].o < bigOnline then shifted = false end end
+    check(sorted, "merged log is in time order")
+    check(shifted, "tonight's gametime continues after last night's")
+    check(#c.levels == #big.levels and c.levelStart.lvl == 38 and c.levelStart.t < small.levelStart.t,
+        "level history kept and level 38 keeps its original start")
+    check(#(c.aliases or {}) == 2, "old keys remembered as aliases: " .. table.concat(c.aliases or {}, " | "))
+    SlashCmdList.MYXP("panel"); M.tick(1)
+    local s4 = M.panel.avgValues._text:match("4h average") and "" or M.panel.avgValues._text
+    local tz = M.frames.MyXPTrackerTimer; tz._OnEnter(tz); M.tick(1)
+    local hist = M.frames.MyXPTrackerHistory.cols[1]._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    check(hist:find("37", 1, true) and hist:find("36", 1, true), "level history panel shows 37 and 36 again")
+    -- save + reload, then a realm rename: still one record, no double merge
+    M.reload(addon)
+    M.realm = "Overdue"
+    M.reload(addon)
+    n = 0
+    for _ in pairs(MyXPTrackerDB.chars) do n = n + 1 end
+    check(n == 1 and #MyXPTracker.GetLog() == bigLog + smallLog, "stable across /reload and a realm rename")
+    check(MyXPTrackerDB.chars[M.guid].realm == "Overdue", "display realm follows the new name")
 end
