@@ -1,23 +1,30 @@
 # MyXPTracker
 
-A leveling tracker for **World of Warcraft: Forever**. A small bar at the top of the screen shows your
-XP per hour over the last 15 minutes, 30 minutes and hour (like a Linux load average), a pace bar that
-tells you at a glance how fast you're leveling, and how long you've played at your current level.
-Hover it for the details.
+A leveling tracker for **World of Warcraft: Forever**. A slim bar at the top of the screen shows your XP per
+hour over the last 15 minutes, 30 minutes and hour (like a Linux load average), a pace bar that tells you at
+a glance how fast you're leveling, and how long you've played at your current level. Hover it for the details.
+
+| Stats panel (hover the bar) | Level history (hover the level timer) |
+|---|---|
+| ![Stats panel: XP/hr averages, efficiency, session totals, time to level and the XP graph](docs/images/stats-panel.png) | ![Level history: played and real time, kills, quests and deaths for each level](docs/images/level-history.png) |
 
 ## Features
-- **Top bar:** XP/hr over 15m / 30m / 1h, plus % of a level per hour.
-- **Pace bar:** a thin color bar under it. Score 50 = your target pace (default 1 level per 6 hours of play),
-  100 = twice that. Red → orange → yellow → green.
+- **Top bar:** XP/hr over 15m / 30m / 1h, plus % of a level per hour on the 1h figure.
+- **Pace bar:** a thin color strip under it. Score 50 = your target pace (default 1 level per 6 hours of
+  play), 100 = twice that. Red → orange → yellow → green.
 - **Level timer:** gray played-time at your current level on the right of the bar.
-- **Stats panel** (hover the bar): 15m / 30m / 1h / 4h averages, session totals (XP, levels gained,
-  kills, quests), time to level, kills to level, goal ETA, and a zoomable graph (15m to 2 days, realtime or
-  gametime) with bars coloured by source (kills / quests / other) and a trend line.
-- **Level history** (hover the level timer): your last levels with played time, real time, kills,
-  quests and deaths.
-- **Settings** (gear button or `/mxp config`): pace target, averaging window, which zoom levels to use,
-  trend smoothing, quest-spike clipping, goal level and more.
-- Lightweight: work happens once per second; old data is compacted automatically.
+- **Stats panel** (hover the bar): 15m / 30m / 1h / 4h averages, efficiency, session totals (XP, levels
+  gained, kills, quests), time to level, kills to level and goal ETA.
+- **XP graph:** zoom from 15 minutes to 2 days, in realtime or gametime, with bars coloured by source
+  (kills / quests / other) and a trend line. Dashed lines mark your target pace and a quarter above and
+  below it, labelled in **hours per level** on the right, so XP/hr reads straight as leveling speed.
+  Quest turn-ins are capped instead of squashing the graph, and the scale stays steady.
+- **Level history** (hover the level timer): played time, real time, kills, quests and deaths for every
+  level, 10 rows at a time; scroll with the mouse wheel.
+- **Settings** (gear button or `/mxp config`): target pace, averaging window, zoom levels, trend smoothing,
+  quest-spike clipping, bar size, goal level and more.
+- **Your data stays with your character** even if the realm is renamed, and old data is compacted
+  automatically, so it stays light.
 
 ## Install
 **WowUp:** *Get Addons* → *Install from URL* → paste
