@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Importer finds WoW Forever wherever it's installed: last-used folder, the Battle.net install location in
+  the Windows registry, then common folders on every drive (including one folder deep, e.g.
+  `D:\Games\World of Warcraft`). If it can't decide it asks you to pick or paste the path, and remembers
+  it. Accepts the WoW folder, `_forever_`, `WTF` or the SavedVariables file.
+
 ## v0.14.0
 - **Fix: history appeared to vanish after a realm rename.** Characters were stored under "Name-Realm"; when
   the realm name changed (or the game returned it blank at login) the addon started a new, empty record.

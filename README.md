@@ -52,7 +52,12 @@ a glance how fast you're leveling, and how long you've played at your current le
 report (`reports/level_report.md` + `.csv`). Log out (or `/reload`) first, since WoW only saves addon data then.
 
     py tools\import_sqlite.py                 # or double-click import.bat
-    py tools\import_sqlite.py --wow "D:\Games\World of Warcraft\_forever_"
+    py tools\import_sqlite.py --wow "D:\Games\World of Warcraft"
+
+It finds WoW on its own: the folder you used last time, then the location the Battle.net installer
+recorded, then common install folders on every drive. If it can't tell, it asks you to pick or paste the
+path (your World of Warcraft folder, its `_forever_` folder, or the `WTF` folder all work) and remembers it
+in `data/importer_settings.json`. `--wow` or the `WOW_FOREVER_DIR` environment variable override it.
 
 Needs Python 3.9+ and nothing else. Safe to re-run: only new data is added. Run it at least weekly if you
 want every individual XP gain kept, because the addon merges gains older than 7 days into 10-minute summaries.

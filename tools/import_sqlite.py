@@ -16,6 +16,7 @@ import argparse
 import csv
 import datetime as dt
 import glob
+import json
 import os
 import re
 import sqlite3
@@ -23,17 +24,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# where to look for the Forever client when --wow isn't given (first match wins)
-WOW_CANDIDATES = [
-    os.environ.get("WOW_FOREVER_DIR", ""),
-    r"C:\Program Files (x86)\World of Warcraft\_forever_",
-    r"C:\Program Files\World of Warcraft\_forever_",
-    r"D:\World of Warcraft\_forever_",
-    r"D:\DBattleNet\World of Warcraft\_forever_",
-    os.path.expanduser("~/Applications/World of Warcraft/_forever_"),
-    "/Applications/World of Warcraft/_forever_",
-]
-DEFAULT_WOW = next((p for p in WOW_CANDIDATES if p and os.path.isdir(p)), WOW_CANDIDATES[1])
+SETTINGS_FILE = os.path.join(ROOT, "data", "importer_settings.json")   # remembers the WoW folder (git-ignored)
+SV_GLOB = os.path.join("WTF", "Account", "*", "SavedVariables", "MyXPTracker.lua")
 DEFAULT_DB = os.path.join(ROOT, "data", "myxptracker.db")
 DEFAULT_REPORTS = os.path.join(ROOT, "reports")
 SRC_CODES = {"k": "kill", "q": "quest", "o": "other"}
@@ -225,6 +217,150 @@ def read_rollups(chr_):
                             frac=float(p[9]), gains=int(p[10]), level=int(p[11]),
                             zone=zones[zi - 1] if zi > 0 else ""))
     return out
+
+
+# --------------------------------------------------------------------------- finding WoW
+def forever_dir(path):
+    """Turn whatever the user points at (WoW folder, _forever_, WTF, the .lua file...) into the _forever_ folder."""
+    if not path:
+        return None
+    p = os.path.abspath(os.path.expanduser(path.strip().strip('"')))
+    if os.path.isfile(p):                                   # ...\_forever_\WTF\Account\X\SavedVariables\MyXPTracker.lua
+        p = os.path.dirname(p)
+    for _ in range(6):                                      # walk up until we find the folder that holds WTF
+        if os.path.isdir(os.path.join(p, "WTF")):
+            return p
+        if os.path.basename(p).lower() == "wtf":
+            return os.path.dirname(p)
+        if os.path.isdir(os.path.join(p, "_forever_", "WTF")):
+            return os.path.join(p, "_forever_")
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return None
+
+
+def sv_files(wow_dir):
+    return sorted(glob.glob(os.path.join(wow_dir, SV_GLOB))) if wow_dir else []
+
+
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(data):
+    os.makedirs(os.path.dirname(SETTINGS_FILE), exist_ok=True)
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+
+def registry_candidates():
+    """Where the Battle.net installer says WoW is (Windows only)."""
+    out = []
+    try:
+        import winreg
+    except ImportError:
+        return out
+    keys = [
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft", "InstallPath"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Blizzard Entertainment\World of Warcraft", "InstallPath"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\World of Warcraft", "InstallLocation"),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\World of Warcraft", "InstallLocation"),
+    ]
+    for hive, key, value in keys:
+        try:
+            with winreg.OpenKey(hive, key) as k:
+                path = winreg.QueryValueEx(k, value)[0]
+        except OSError:
+            continue
+        path = path.rstrip("\\/")
+        if os.path.basename(path).lower().startswith("_"):   # InstallPath often points at _retail_ / _classic_
+            path = os.path.dirname(path)
+        out.append(os.path.join(path, "_forever_"))
+    return out
+
+
+def scan_candidates():
+    """Common install spots on every drive, plus one folder deep (e.g. D:\\Games\\World of Warcraft)."""
+    roots = []
+    if os.name == "nt":
+        import string
+        roots = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
+    else:
+        roots = ["/Applications", os.path.expanduser("~/Applications"), os.path.expanduser("~/Games"),
+                 os.path.expanduser("~")]
+    out = []
+    for root in roots:
+        for sub in ("", "Program Files (x86)", "Program Files", "Games", "Battle.net", "Blizzard"):
+            out.append(os.path.join(root, sub, "World of Warcraft", "_forever_"))
+        try:
+            for entry in os.scandir(root):
+                if entry.is_dir() and not entry.name.startswith(("$", ".")):
+                    out.append(os.path.join(entry.path, "World of Warcraft", "_forever_"))
+        except OSError:
+            pass
+    return out
+
+
+def find_wow(explicit=None, interactive=None):
+    """Return the _forever_ folder to import from, asking the user if it can't be found (and remembering it)."""
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    for source, path in (("--wow", explicit), ("WOW_FOREVER_DIR", os.environ.get("WOW_FOREVER_DIR"))):
+        if path:
+            d = forever_dir(path)
+            if not d:
+                sys.exit(f"{source}: no WTF folder found at or above {path!r}.")
+            return d
+    saved = forever_dir(load_settings().get("wow_dir"))
+    if saved and sv_files(saved):
+        return saved
+
+    found = []
+    for c in registry_candidates() + scan_candidates():
+        d = forever_dir(c) if os.path.isdir(c) else None
+        if d and sv_files(d) and d not in found:
+            found.append(d)
+
+    if len(found) == 1:
+        choice = found[0]
+    elif found and interactive:
+        print("Found more than one WoW Forever install with MyXPTracker data:")
+        for i, d in enumerate(found, 1):
+            print(f"  {i}) {d}")
+        while True:
+            a = input(f"Which one? [1-{len(found)}] ").strip()
+            if a.isdigit() and 1 <= int(a) <= len(found):
+                choice = found[int(a) - 1]
+                break
+    elif found:
+        choice = found[0]
+        print(f"Several WoW installs found; using {choice} (pass --wow to pick another).")
+    elif interactive:
+        print("Couldn't find WoW Forever automatically.")
+        print("Paste the path to your World of Warcraft folder (or its _forever_ folder), e.g.")
+        print(r"  C:\Program Files (x86)\World of Warcraft")
+        while True:
+            a = input("WoW folder: ").strip()
+            choice = forever_dir(a)
+            if choice and sv_files(choice):
+                break
+            if choice:
+                print("  Found WoW there, but no MyXPTracker data yet: log in with the addon once, then log out.")
+            else:
+                print("  No WTF folder there. Try again (or Ctrl+C to quit).")
+    else:
+        sys.exit("Couldn't find WoW Forever. Run with --wow \"<your World of Warcraft folder>\" "
+                 "or set WOW_FOREVER_DIR.")
+
+    save_settings({**load_settings(), "wow_dir": choice})
+    print(f"Using {choice} (remembered for next time; change it with --wow).")
+    return choice
 
 
 # --------------------------------------------------------------------------- database
@@ -485,16 +621,21 @@ def write_reports(con, outdir, tz):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sv", nargs="*", help="SavedVariables MyXPTracker.lua file(s); default: search under --wow")
-    ap.add_argument("--wow", default=DEFAULT_WOW,
-                    help="WoW Forever folder that contains WTF (or set WOW_FOREVER_DIR); default: %(default)s")
+    ap.add_argument("--wow", help="your World of Warcraft or _forever_ folder (also WOW_FOREVER_DIR); "
+                                   "default: the last one used, else found automatically")
     ap.add_argument("--db", default=DEFAULT_DB)
     ap.add_argument("--reports", default=DEFAULT_REPORTS)
     ap.add_argument("--tz", help="IANA time zone for the report (default: this computer's)")
     args = ap.parse_args()
 
-    files = args.sv or sorted(glob.glob(os.path.join(args.wow, "WTF", "Account", "*", "SavedVariables", "MyXPTracker.lua")))
-    if not files:
-        sys.exit(f"No MyXPTracker.lua found under {args.wow}\\WTF\\Account\\*\\SavedVariables (use --sv).")
+    if args.sv:
+        files = args.sv
+    else:
+        wow = find_wow(args.wow)
+        files = sv_files(wow)
+        if not files:
+            sys.exit(f"No MyXPTracker data under {wow}. Log in with the addon once, then log out (or /reload), "
+                     "and run this again.")
     tz = None
     if args.tz:
         from zoneinfo import ZoneInfo
