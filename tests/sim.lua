@@ -302,3 +302,41 @@ function RUN_SPLIT(addon)
     check(n == 1 and #MyXPTracker.GetLog() == bigLog + smallLog, "stable across /reload and a realm rename")
     check(MyXPTrackerDB.chars[M.guid].realm == "Overdue", "display realm follows the new name")
 end
+
+-- Level history: 10 rows visible, mouse wheel scrolls through every recorded level.
+function RUN_HISTORY_SCROLL(addon)
+    M.load(addon)
+    M.xp, M.xpmax, M.lvl = 1000, 80800, 36
+    M.login(); M.tick(4)
+    local c = MyXPTrackerDB.chars[M.guid]
+    for lvl = 12, 35 do                                   -- 24 completed levels (tracking began at 12)
+        c.levels[#c.levels + 1] = { lvl = lvl, start = M.T - (40 - lvl) * 7200, ding = M.T - (39 - lvl) * 7200,
+            played = 3000 + lvl * 60, real = 7200, playedExact = true, sessions = 1, deaths = lvl % 3,
+            kills = 100 + lvl, quests = 5, xpKill = 1, xpQuest = 1, xpOther = 0, zone = "Somewhere" }
+    end
+    local H, tz = M.frames.MyXPTrackerHistory, M.frames.MyXPTrackerTimer
+    tz._OnEnter(tz); M.tick(1)
+    local function rows()
+        local t = {}
+        for line in H.cols[1]._text:gmatch("[^\n]+") do t[#t + 1] = (line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+        table.remove(t, 1)                                 -- header
+        return t
+    end
+    local r = rows()
+    print("  history default: " .. H.sub._text .. " | first " .. r[1] .. ", last " .. r[#r])
+    check(MyXPTrackerDB.recentLevels == 10 and #r == 10, "10 rows visible by default")
+    check(r[1] == "36 now" and r[10] == "27", "starts with the level in progress, newest first")
+    check(H.thumb._shown and H.track._shown, "scrollbar shown when there are more rows than fit")
+    for _ = 1, 3 do H._OnMouseWheel(H, -1) end
+    r = rows()
+    check(r[1] == "33" and H.sub._text:find("4-13 of 25", 1, true), "wheel down scrolls (" .. H.sub._text .. ")")
+    for _ = 1, 40 do H._OnMouseWheel(H, -1) end
+    r = rows()
+    check(r[#r] == "12" and H.sub._text:find("16-25 of 25", 1, true), "stops at the oldest level (" .. H.sub._text .. ")")
+    tz._OnMouseWheel(tz, 50); M.tick(1)
+    r = rows()
+    check(r[1] == "36 now", "wheel over the bar's level timer scrolls too, back to the top")
+    check(H.foot._text:find("Tracked from level 12; levels 1-11", 1, true), "footer says where tracking began")
+    M.bar._OnEnter(M.bar); M.tick(1)
+    check(not H._shown and H.scroll == 0, "scroll position resets when the panel closes")
+end

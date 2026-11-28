@@ -57,6 +57,14 @@ if args.fixture:
     lua4.execute(f'RUN_STORAGE("{(ROOT / "MyXPTracker" / "MyXPTracker.lua").as_posix()}", {pathlib.Path(args.fixture).stat().st_size})')
 
 total = lua.globals().FAILS
+if not args.fixture:
+    print("---- level history scrolling ----")
+    lh = lupa.LuaRuntime()
+    lh.execute(f'package.path = "{(ROOT / "tests").as_posix()}/?.lua;" .. package.path')
+    lh.execute('M = require("wowmock")')
+    lh.execute((ROOT / "tests" / "sim.lua").read_text())
+    lh.execute(f'RUN_HISTORY_SCROLL("{(ROOT / "MyXPTracker" / "MyXPTracker.lua").as_posix()}")')
+    total += lh.globals().FAILS
 if args.fixture:
     total += lua2.globals().FAILS + lua3.globals().FAILS + lua4.globals().FAILS
 print("FAILED CHECKS:", total)

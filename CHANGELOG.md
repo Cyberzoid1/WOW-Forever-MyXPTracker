@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Level history shows 10 rows and scrolls with the mouse wheel (over the panel or the bar's level timer)
+  through every recorded level, with a thin scrollbar. Footer totals cover all recorded levels and say which
+  level tracking began at. Rows setting: 4-20 (default 10).
+
 ## v0.13.1
 - **Fix: history appeared to vanish after a realm rename.** Characters were stored under "Name-Realm"; when
   the realm name changed (or the game returned it blank at login) the addon started a new, empty record.

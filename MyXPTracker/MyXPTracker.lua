@@ -1020,30 +1020,41 @@ local function createHistory()
     hist.foot:SetJustifyH("LEFT")
     hist.foot:SetSpacing(2)
     hist.foot:SetWidth(PANEL_W - 16)
+    -- scrollbar: thin track + thumb at the right edge of the table, shown when rows overflow
+    hist.track = hist:CreateTexture(nil, "ARTWORK")
+    hist.track:SetColorTexture(1, 1, 1, 0.08)
+    hist.track:SetWidth(3)
+    hist.thumb = hist:CreateTexture(nil, "OVERLAY")
+    hist.thumb:SetColorTexture(1, 1, 1, 0.45)
+    hist.thumb:SetWidth(3)
+    hist.scroll = 0
+    hist:EnableMouseWheel(true)
+    hist:SetScript("OnMouseWheel", function(_, delta)
+        hist.scroll = hist.scroll - delta
+        updateHistory()
+    end)
+    hist:SetScript("OnHide", function() hist.scroll = 0 end)
     hist:SetScript("OnEnter", showHistory)
     hist:SetScript("OnLeave", function() hideAt = GetTime() + 0.25 end)
 end
 
 updateHistory = function()
     if not hist then return end
-    local now, n = time(), db.recentLevels
-    local cols = {}
-    for k, c in ipairs(RECENT_COLS) do cols[k] = { "|cffffd100" .. c[1] .. "|r" } end
-    local function add(color, v)
-        for k = 1, #RECENT_COLS do cols[k][#cols[k] + 1] = color and ("|cff" .. color .. v[k] .. "|r") or tostring(v[k]) end
-    end
-    local starred = false
+    local now, visible = time(), db.recentLevels
+
+    -- every row: the level in progress, then each completed level, newest first
+    local rows, starred = {}, false
     local ls = chr.levelStart
-    if ls and ls.lvl == lastLevel then                         -- the level in progress
+    if ls and ls.lvl == lastLevel then
         local st = levelStats(ls.t, now)
         starred = starred or not ls.exact or ls.partial
-        add("88ccff", { lastLevel .. " now",
+        rows[#rows + 1] = { color = "88ccff", lastLevel .. " now",
             fmtTime((chr.online or 0) - ls.o) .. (ls.exact and "" or "*"),
             fmtTime(now - ls.t) .. (ls.partial and "*" or ""),
-            st.kills, st.quests, ls.deaths or 0 })
+            st.kills, st.quests, ls.deaths or 0 }
     end
-    local shown, sumP, cntP, deaths, haveDeaths = 0, 0, 0, 0, false
-    for i = #chr.levels, math.max(1, #chr.levels - n + 1), -1 do
+    local sumP, cntP, deaths, haveDeaths = 0, 0, 0, false
+    for i = #chr.levels, 1, -1 do
         local l = chr.levels[i]
         local k, q = l.kills, l.quests
         if k == nil then                                       -- recorded before per-level counts existed
@@ -1052,24 +1063,64 @@ updateHistory = function()
             k, q = st.kills, st.quests
         end
         starred = starred or not l.playedExact or l.partial
-        add(nil, { tostring(l.lvl), fmtTime(l.played) .. (l.playedExact and "" or "*"),
-            fmtTime(l.real) .. (l.partial and "*" or ""), k, q, l.deaths or "--" })
-        shown = shown + 1
+        rows[#rows + 1] = { tostring(l.lvl), fmtTime(l.played) .. (l.playedExact and "" or "*"),
+            fmtTime(l.real) .. (l.partial and "*" or ""), k, q, l.deaths or "--" }
         if not l.partial then sumP, cntP = sumP + l.played, cntP + 1 end
         if l.deaths then deaths, haveDeaths = deaths + l.deaths, true end
     end
+
+    -- scroll window
+    local maxScroll = math.max(0, #rows - visible)
+    hist.scroll = math.max(0, math.min(hist.scroll or 0, maxScroll))
+    local first, last = hist.scroll + 1, math.min(#rows, hist.scroll + visible)
+    local cols = {}
+    for k, c in ipairs(RECENT_COLS) do cols[k] = { "|cffffd100" .. c[1] .. "|r" } end
+    for r = first, last do
+        local row = rows[r]
+        for k = 1, #RECENT_COLS do
+            local v = tostring(row[k])
+            cols[k][#cols[k] + 1] = row.color and ("|cff" .. row.color .. v .. "|r") or v
+        end
+    end
     for k = 1, #RECENT_COLS do hist.cols[k]:SetText(table.concat(cols[k], "\n")) end
-    hist.sub:SetText(string.format("last %d", n))
+    if #rows > visible then
+        hist.sub:SetText(string.format("%d-%d of %d   scroll", first, last, #rows))
+    else
+        hist.sub:SetText(#chr.levels == 1 and "1 level" or (#chr.levels .. " levels"))
+    end
+
+    local tableH = hist.cols[1]:GetStringHeight()
+    local rowH = tableH / (last - first + 2)                    -- +1 for the header line
+    if #rows > visible then
+        local trackTop, trackH = 30 + rowH, tableH - rowH
+        hist.track:ClearAllPoints()
+        hist.track:SetPoint("TOPRIGHT", hist, "TOPRIGHT", -4, -trackTop)
+        hist.track:SetHeight(trackH)
+        hist.track:Show()
+        local thumbH = math.max(6, trackH * visible / #rows)
+        local thumbY = (trackH - thumbH) * (hist.scroll / maxScroll)
+        hist.thumb:ClearAllPoints()
+        hist.thumb:SetPoint("TOPRIGHT", hist, "TOPRIGHT", -4, -(trackTop + thumbY))
+        hist.thumb:SetHeight(thumbH)
+        hist.thumb:Show()
+    else
+        hist.track:Hide()
+        hist.thumb:Hide()
+    end
 
     local foot = {}
-    if shown == 0 then
+    if #chr.levels == 0 then
         foot[#foot + 1] = "|cffaaaaaaNo completed levels yet. Each level-up is recorded from now on.|r"
     else
         foot[#foot + 1] = string.format("Avg played per level: |cffffffff%s|r%s",
             cntP > 0 and fmtTime(sumP / cntP) or "--", haveDeaths and string.format("   Deaths: |cffffffff%d|r", deaths) or "")
     end
+    local firstTracked = (#chr.levels > 0) and chr.levels[1].lvl or (ls and ls.lvl)
+    if firstTracked and firstTracked > 1 then
+        foot[#foot + 1] = string.format("|cffaaaaaaTracked from level %d; levels 1-%d were before the addon.|r",
+            firstTracked, firstTracked - 1)
+    end
     if starred then foot[#foot + 1] = "|cffaaaaaa* tracking began part-way through the level|r" end
-    local tableH = hist.cols[1]:GetStringHeight()
     hist.sep:ClearAllPoints()
     hist.sep:SetPoint("TOPLEFT", 8, -(30 + tableH + 5))
     hist.sep:SetPoint("TOPRIGHT", -8, -(30 + tableH + 5))
@@ -1375,7 +1426,7 @@ local function createSettings()
     gh:SetPoint("LEFT", S.goal, "RIGHT", 8, 0)
     gh:SetText("Enter to set, blank to clear")
 
-    S.recent = makeSlider(S, 18, -436, 264, 1, 20, 1, function(v) db.recentLevels = v; applyAll() end)
+    S.recent = makeSlider(S, 18, -436, 264, 4, 20, 1, function(v) db.recentLevels = v; applyAll() end)
     S.timer = makeCheck(S, "Show level timer on the bar (hover it for level history)", 12, -460,
         function(v) db.showTimer = v; applyAll() end)
 
@@ -1403,7 +1454,7 @@ refreshSettings = function()
     S.clip:SetChecked(db.clip)
     S.lock:SetChecked(db.locked and true or false)
     setSlider(S.recent, db.recentLevels)
-    S.recent.label:SetText(string.format("Levels in history panel: |cffffffff%d|r", db.recentLevels))
+    S.recent.label:SetText(string.format("Rows in level history (scroll for more): |cffffffff%d|r", db.recentLevels))
     S.timer:SetChecked(db.showTimer)
     setSlider(S.scale, math.floor(db.barScale * 100 + 0.5))
     S.scale.label:SetText(string.format("Bar size: |cffffffff%d%%|r", math.floor(db.barScale * 100 + 0.5)))
@@ -1444,6 +1495,10 @@ local function createFrame()
     timerZone:SetScript("OnDragStart", function() if not db.locked then frame:StartMoving() end end)
     timerZone:SetScript("OnDragStop", function() frame:GetScript("OnDragStop")(frame) end)
     timerZone:SetScript("OnEnter", showHistory)
+    timerZone:EnableMouseWheel(true)
+    timerZone:SetScript("OnMouseWheel", function(_, delta)
+        if hist and hist:IsShown() then hist.scroll = (hist.scroll or 0) - delta; updateHistory() end
+    end)
     timerZone:SetScript("OnLeave", scheduleHide)
 
     -- efficiency bar: thin strip under the top display
@@ -1725,7 +1780,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
         db.effWindow = db.effWindow or 3600
         if db.showEff == nil then db.showEff = true end
         db.spansOn = db.spansOn or {}
-        db.recentLevels = math.max(1, db.recentLevels or 4)
+        if not db.histV2 then db.recentLevels = 10; db.histV2 = true end   -- history now scrolls; show 10 rows
+        db.recentLevels = math.min(20, math.max(4, db.recentLevels or 10))
         if db.showTimer == nil then db.showTimer = true end
         if db.gameTime == nil then db.gameTime = false end
     elseif event == "PLAYER_LOGIN" then
