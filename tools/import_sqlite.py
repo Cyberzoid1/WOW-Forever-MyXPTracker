@@ -335,6 +335,11 @@ def import_file(con, path):
                 if row:
                     cid = row[0]
                     break
+        if cid is None and not guid and not realm:
+            # pre-0.13.1 file where the realm came back blank: same character as the one with this name + class
+            rows = cur.execute("SELECT id FROM characters WHERE name = ? AND class IS ?", (name, c.get("class"))).fetchall()
+            if len(rows) == 1:
+                cid = rows[0][0]
         values = (name, realm, c.get("class"), ls.get("lvl"), ls.get("t"),
                   int(online - ls["o"]) if "o" in ls else None, 1 if ls.get("partial") and not ls.get("exact") else 0,
                   ls.get("sessions"), ls.get("deaths"), c.get("goal"), c.get("lastSeen"), int(time.time()))
@@ -347,7 +352,7 @@ def import_file(con, path):
         else:
             cur.execute("UPDATE characters SET guid = COALESCE(guid, ?) WHERE id = ?", (guid, cid))
             cur.execute("""
-                UPDATE characters SET name=?, realm=?, class=?, current_level=?, level_started=?, level_played=?,
+                UPDATE characters SET name=?, realm=COALESCE(NULLIF(?, ''), realm), class=?, current_level=?, level_started=?, level_played=?,
                        level_partial=?, level_sessions=?, level_deaths=?, goal=?, last_seen=?, updated_at=?
                 WHERE id = ? AND ? >= COALESCE(last_seen, 0)""", values + (cid, c.get("lastSeen") or 0))
 
