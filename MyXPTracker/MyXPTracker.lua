@@ -55,7 +55,10 @@ local PANEL_W = 300
 local function DEFAULT_POS() return { point = "TOP", rel = "TOP", x = 0, y = -4 } end
 local RECENT_COLS = { { "Level", 46 }, { "Played", 54 }, { "Real", 54 }, { "Kills", 40 }, { "Quests", 44 }, { "Deaths", 44 } }
 local PLOT_LEFT, PLOT_BOTTOM, PLOT_H = 44, 18, 60
-local PLOT_W = PANEL_W - PLOT_LEFT - 10
+local PLOT_W = PANEL_W - PLOT_LEFT - 34      -- right margin holds the hours-per-level labels
+local REF_SCORES = { 25, 50, 75 }               -- efficiency scores drawn as dashed lines (50 = target pace)
+local DASH, GAP = 4, 3
+local SCALE_SHRINK_AFTER = 30                   -- seconds the data must stay under half the scale before it shrinks
 local BAR_W = PLOT_W / GRAPH_BARS
 
 local chr, log, charKey
@@ -583,7 +586,8 @@ local function showBarTip(i)
     else
         GameTooltip:AddDoubleLine("XP gained", fmt(d.xp), 1, 1, 1, 1, 1, 1)
         GameTooltip:AddDoubleLine("Rate", fmt(d.rate) .. " xp/hr", 1, 1, 1, 1, 1, 1)
-        GameTooltip:AddDoubleLine("Level pace", pct(d.lvlRate) .. " lvl/hr", 1, 1, 1, 0.53, 0.8, 1)
+        GameTooltip:AddDoubleLine("Level pace", pct(d.lvlRate) .. " lvl/hr  (" ..
+            (d.lvlRate > 0 and fmtTime(100 / d.lvlRate * 3600) or "--") .. "/lvl)", 1, 1, 1, 0.53, 0.8, 1)
         GameTooltip:AddDoubleLine("Trend (" .. shortDur(d.trendSpan) .. " avg)", fmt(d.trend) .. " xp/hr", 1, 1, 1, 1, 1, 1)
         for _, src in ipairs(SRC_ORDER) do
             local x = d.by[src]
@@ -743,6 +747,27 @@ local function createPanel()
         l:SetPoint(point, panel, "BOTTOMLEFT", x, 9)
         return l
     end
+    -- dashed pace lines (score 25 / 50 = target / 75) with hours-per-level labels on the right
+    panel.refs = {}
+    for k, score in ipairs(REF_SCORES) do
+        local ref = { score = score, dashes = {} }
+        local target = (score == 50)
+        for d = 1, math.ceil(PLOT_W / (DASH + GAP)) do
+            local t = panel:CreateTexture(nil, "OVERLAY")
+            if target then t:SetColorTexture(1, 0.82, 0, 0.55) else t:SetColorTexture(1, 1, 1, 0.28) end
+            t:SetSize(DASH, 1)
+            ref.dashes[d] = t
+        end
+        ref.label = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        if target then ref.label:SetTextColor(1, 0.82, 0) else ref.label:SetTextColor(0.7, 0.7, 0.7) end
+        ref.label:SetJustifyH("LEFT")
+        panel.refs[k] = ref
+    end
+    panel.rightTitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    panel.rightTitle:SetTextColor(0.6, 0.6, 0.6)
+    panel.rightTitle:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", PLOT_LEFT + PLOT_W + 3, PLOT_BOTTOM + PLOT_H + 4)
+    panel.rightTitle:SetText("per lvl")
+
     panel.axisL = xLabel("LEFT", PLOT_LEFT - 2)
     panel.axisM = xLabel("CENTER", PLOT_LEFT + PLOT_W / 2)
     panel.axisR = xLabel("RIGHT", PLOT_LEFT + PLOT_W)
@@ -836,7 +861,52 @@ local function drawGraph(now)
     end
     local top = niceCeil(full)
     if db.clip and base > 0 then top = math.min(top, niceCeil(base * 1.2)) end
+
+    -- XP/hr for an efficiency score at the current level (score 50 = target pace)
+    local xpMax = (lastMax and lastMax > 0) and lastMax or nil
+    local function xpAtScore(score) return xpMax * score / (100 * db.paceHours) end
+    if xpMax then top = math.max(top, niceCeil(xpAtScore(50) * 1.15)) end   -- target line always visible
+
+    -- sticky scale: grow at once, shrink only after the data stays under half of it for a while
+    local key = table.concat({ db.spanIdx, game and "g" or "r", tostring(db.clip), db.paceHours, lastLevel }, ":")
+    local nowT = GetTime()
+    if panel.scaleKey ~= key or not panel.scaleTop then
+        panel.scaleKey, panel.scaleTop, panel.lowSince = key, top, nil
+    elseif top > panel.scaleTop then
+        panel.scaleTop, panel.lowSince = top, nil
+    elseif top <= panel.scaleTop / 2 then
+        panel.lowSince = panel.lowSince or nowT
+        if nowT - panel.lowSince >= SCALE_SHRINK_AFTER then panel.scaleTop, panel.lowSince = top, nil end
+    else
+        panel.lowSince = nil
+    end
+    top = panel.scaleTop
     for i = 1, GRAPH_BARS do panel.data[i].clipped = panel.data[i].rate > top * 1.001 end
+
+    for _, ref in ipairs(panel.refs) do
+        local y = xpMax and top > 0 and xpAtScore(ref.score) / top * PLOT_H or nil
+        local show = y and y <= PLOT_H
+        for d, t in ipairs(ref.dashes) do
+            local x = (d - 1) * (DASH + GAP)
+            if show and x < PLOT_W then
+                t:ClearAllPoints()
+                t:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", PLOT_LEFT + x, PLOT_BOTTOM + y)
+                t:SetWidth(math.min(DASH, PLOT_W - x))
+                t:Show()
+            else
+                t:Hide()
+            end
+        end
+        if show then
+            ref.label:ClearAllPoints()
+            ref.label:SetPoint("LEFT", panel, "BOTTOMLEFT", PLOT_LEFT + PLOT_W + 3, PLOT_BOTTOM + y)
+            ref.label:SetText(shortDur(100 * db.paceHours / ref.score * 3600))
+            ref.label:Show()
+        else
+            ref.label:Hide()
+        end
+    end
+    panel.rightTitle:SetShown(xpMax ~= nil)
 
     panel.graphTitle:SetText(string.format("XP/hr  |cffaaaaaa%s bars, |cffffffffline|r %s|r",
         shortDur(bucket), shortDur(bucket * smooth)))

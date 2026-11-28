@@ -65,6 +65,13 @@ if not args.fixture:
     lh.execute((ROOT / "tests" / "sim.lua").read_text())
     lh.execute(f'RUN_HISTORY_SCROLL("{(ROOT / "MyXPTracker" / "MyXPTracker.lua").as_posix()}")')
     total += lh.globals().FAILS
+    print("---- graph scale ----")
+    ls_ = lupa.LuaRuntime()
+    ls_.execute(f'package.path = "{(ROOT / "tests").as_posix()}/?.lua;" .. package.path')
+    ls_.execute('M = require("wowmock")')
+    ls_.execute((ROOT / "tests" / "sim.lua").read_text())
+    ls_.execute(f'RUN_SCALE("{(ROOT / "MyXPTracker" / "MyXPTracker.lua").as_posix()}")')
+    total += ls_.globals().FAILS
 if args.fixture:
     total += lua2.globals().FAILS + lua3.globals().FAILS + lua4.globals().FAILS
 print("FAILED CHECKS:", total)

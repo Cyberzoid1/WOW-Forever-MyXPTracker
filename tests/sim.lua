@@ -340,3 +340,46 @@ function RUN_HISTORY_SCROLL(addon)
     M.bar._OnEnter(M.bar); M.tick(1)
     check(not H._shown and H.scroll == 0, "scroll position resets when the panel closes")
 end
+
+-- Graph y-axis: dashed pace lines (score 25/50/75) labelled in hours per level, sticky scale.
+function RUN_SCALE(addon)
+    M.load(addon)
+    M.xp, M.xpmax, M.lvl = 1000, 80800, 38
+    M.login(); M.tick(4)
+    MyXPTrackerDB.gameTime, MyXPTrackerDB.spansOn, MyXPTrackerDB.paceHours = false, {}, 3
+    for i = 1, 60 do M.tick(30); M.gain(220, "kill") end   -- ~26k xp/hr of kills
+    SlashCmdList.MYXP("panel")
+    MyXPTrackerDB.spanIdx = 2; M.tick(1)
+    local P = M.panel
+    local labels, shown = {}, {}
+    for k, ref in ipairs(P.refs) do
+        labels[k] = ref.label._shown and ref.label._text or "-"
+        local n = 0
+        for _, t in ipairs(ref.dashes) do if t._shown then n = n + 1 end end
+        shown[k] = n
+    end
+    print(string.format("  scale top %s | lines 25/50/75 -> %s / %s / %s (dashes %d/%d/%d) | target %.0f xp/hr",
+        P.yLabels[3].label._text, labels[1], labels[2], labels[3], shown[1], shown[2], shown[3], 80800 * 0.5 / 3))
+    check(labels[2] == "6h" and shown[2] > 20, "target line (score 50) drawn and labelled 6h per level")
+    check(labels[1] == "12h" and labels[3] == "4h", "quarter lines labelled 12h (score 25) and 4h (score 75)")
+    check(P.scaleTop >= 80800 * 0.5 / 3, "scale always includes the target line")
+    check(P.rightTitle._shown, "right axis titled 'per lvl'")
+
+    -- sticky: a scale far too big shrinks only after 30s; one too small grows at once
+    local desired = P.scaleTop
+    P.scaleTop = desired * 8
+    M.tick(10)
+    check(P.scaleTop == desired * 8, "scale doesn't shrink straight away")
+    for _ = 1, 20 do M.tick(1) end
+    check(P.scaleTop == desired * 8, "still waiting 20s after the data dropped")
+    for _ = 1, 10 do M.tick(1) end
+    check(P.scaleTop == desired, "scale shrinks once the data has stayed under half for 30s")
+    P.scaleTop = 1
+    M.tick(1)
+    check(P.scaleTop == desired, "scale grows immediately when data exceeds it")
+
+    -- bar tooltip shows hours per level
+    local i = 30
+    P.hits[i]._OnEnter(P.hits[i]); M.tick(1)
+    check(P.data[i].lvlRate > 0, "bar has a level pace")
+end

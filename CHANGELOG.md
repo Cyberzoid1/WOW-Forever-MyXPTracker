@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Graph: light dashed lines at your target pace (efficiency score 50) and at scores 25 and 75, labelled on a
+  new right-hand "per lvl" axis in hours per level (e.g. 12h / 6h / 4h), so XP/hr reads directly as leveling
+  speed. The target line is always in view. Bar tooltips show hours per level too.
+- Graph scale is sticky: it grows immediately when data goes above it, and only shrinks once the data has
+  stayed under half of it for 30 seconds (no more jumping every second).
 - Level history shows 10 rows and scrolls with the mouse wheel (over the panel or the bar's level timer)
   through every recorded level, with a thin scrollbar. Footer totals cover all recorded levels and say which
   level tracking began at. Rows setting: 4-20 (default 10).
