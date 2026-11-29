@@ -1,4 +1,4 @@
--- Minimal stand-in for the WoW client API, enough to load and drive MyXPTracker.
+-- Minimal stand-in for the WoW client API, enough to load and drive XPTrackerLogger.
 -- Use with tests/run_sim.py (Python + lupa).
 local M = { T = 1795060000, gt = 500, frames = {}, printed = {} }
 M.xp, M.xpmax, M.lvl = 0, 71600, 36
@@ -89,15 +89,15 @@ end
 function M.load(addonPath)
     local chunk = assert(loadfile(addonPath))
     local n = #M.frames
-    chunk("MyXPTracker")
+    chunk("XPTrackerLogger")
     M.ev = M.frames[n + 1]
     M.fire = function(event, ...) M.ev._OnEvent(M.ev, event, ...) end
 end
 function M.login()
-    M.fire("ADDON_LOADED", "MyXPTracker")
+    M.fire("ADDON_LOADED", "XPTrackerLogger")
     M.fire("PLAYER_LOGIN")
-    M.bar = M.frames.MyXPTrackerFrame
-    M.panel = M.frames.MyXPTrackerPanel
+    M.bar = M.frames.XPTrackerLoggerFrame
+    M.panel = M.frames.XPTrackerLoggerPanel
 end
 function M.tick(sec) M.T = M.T + sec; M.gt = M.gt + sec; M.runTimers(); M.bar._OnUpdate(M.bar, sec) end
 function M.gain(amount, kind)                 -- kind: "kill", "quest" or nil
@@ -134,8 +134,8 @@ end
 -- /reload: PLAYER_LOGOUT, write SavedVariables, load them into a fresh addon instance
 function M.reload(addon)
     M.fire("PLAYER_LOGOUT")
-    local text = M.serialize("MyXPTrackerDB", MyXPTrackerDB)
-    MyXPTrackerDB = nil
+    local text = M.serialize("XPTrackerLoggerDB", XPTrackerLoggerDB)
+    XPTrackerLoggerDB = nil
     assert(load(text))()
     M.load(addon); M.login(); M.tick(1)
     return text

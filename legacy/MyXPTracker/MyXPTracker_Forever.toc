@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: MyXPTracker (old data)
+## Notes: Carries your old MyXPTracker saved data into XP Tracker Logger, which disables this on first login. Safe to remove after that.
+## Author: Cyberzoid1
+## Version: 0.15.0
+## SavedVariables: MyXPTrackerDB

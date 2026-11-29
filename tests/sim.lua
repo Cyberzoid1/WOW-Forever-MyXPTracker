@@ -1,4 +1,4 @@
--- Scenario run by run_sim.py. M = wowmock, MyXPTrackerDB may be preloaded from a fixture.
+-- Scenario run by run_sim.py. M = wowmock, XPTrackerLoggerDB may be preloaded from a fixture.
 FAILS = 0
 local function check(cond, msg)
     if not cond then FAILS = FAILS + 1 end
@@ -18,14 +18,14 @@ local function graphState()
 end
 
 local function resetView()
-    MyXPTrackerDB.gameTime, MyXPTrackerDB.spansOn, MyXPTrackerDB.clip = false, {}, true
+    XPTrackerLoggerDB.gameTime, XPTrackerLoggerDB.spansOn, XPTrackerLoggerDB.clip = false, {}, true
 end
 
 function RUN(addon, fromFixture)
     M.load(addon)
-    if MyXPTrackerDB then resetView() end
+    if XPTrackerLoggerDB then resetView() end
     if fromFixture then
-        local key, c = next(MyXPTrackerDB.chars)
+        local key, c = next(XPTrackerLoggerDB.chars)
         M.name, M.realm = key:match("^([^-]+)%-(.+)$")
         local last = c.log[#c.log]
         M.T, M.lvl, M.xp, M.xpmax = (c.lastSeen or last.t) + 60, last.lvl, last.cur, last.max
@@ -42,31 +42,31 @@ function RUN(addon, fromFixture)
         if i == 30 then M.gt = M.gt + 0.2; M.gain(5000, "quest") end
     end
     M.tick(2)
-    SlashCmdList.MYXP("panel")
-    MyXPTrackerDB.spanIdx = 2                 -- 30m view
+    SlashCmdList.XPTRACKERLOGGER("panel")
+    XPTrackerLoggerDB.spanIdx = 2                 -- 30m view
     M.tick(1)
     local g = graphState()
     print(string.format("  30m view: axis top %s, tallest bar %.0f xp/hr, clipped bars %d", g.top, g.maxRate, g.clipped))
     check(g.clipped >= 1, "quest spike is clipped instead of setting the scale")
 
-    SlashCmdList.MYXP("clip"); M.tick(1)
+    SlashCmdList.XPTRACKERLOGGER("clip"); M.tick(1)
     local g2 = graphState()
     print(string.format("  clip off: axis top %s, clipped bars %d", g2.top, g2.clipped))
     check(g2.clipped == 0, "clip off shows full scale")
-    SlashCmdList.MYXP("clip")
+    SlashCmdList.XPTRACKERLOGGER("clip")
 
-    local c = MyXPTrackerDB.chars[M.guid]
+    local c = XPTrackerLoggerDB.chars[M.guid]
     check(c ~= nil, "character record is keyed by GUID")
     local n = { kill = 0, quest = 0, other = 0, none = 0 }
-    local L = MyXPTracker.GetLog()
+    local L = XPTrackerLogger.GetLog()
     for _, e in ipairs(L) do n[e.src or "none"] = n[e.src or "none"] + 1 end
     print(string.format("  log: %d entries (kill %d, quest %d, other %d, untagged %d)", #L, n.kill, n.quest, n.other, n.none))
     check(n.quest >= 1, "quest turn-in tagged as quest")
 
-    for s = 1, 5 do MyXPTrackerDB.spanIdx = s; M.tick(1) end
-    MyXPTrackerDB.gameTime = true
-    for s = 1, 5 do MyXPTrackerDB.spanIdx = s; M.tick(1) end
-    MyXPTrackerDB.gameTime = false
+    for s = 1, 5 do XPTrackerLoggerDB.spanIdx = s; M.tick(1) end
+    XPTrackerLoggerDB.gameTime = true
+    for s = 1, 5 do XPTrackerLoggerDB.spanIdx = s; M.tick(1) end
+    XPTrackerLoggerDB.gameTime = false
 
     -- level-history: /played calibration at login, a death, then play to the next level
     local ls = c.levelStart
@@ -87,7 +87,7 @@ function RUN(addon, fromFixture)
     check(rec.deaths == deathsBefore + 1 and rec.kills > 0, "deaths and kills counted for the level")
     check(c.levelStart.lvl == startLevel + 1 and c.levelStart.exact, "next level starts exact")
     -- level timer on the bar -> level history panel; rest of the bar -> stats panel
-    local tz, H = M.frames.MyXPTrackerTimer, M.frames.MyXPTrackerHistory
+    local tz, H = M.frames.XPTrackerLoggerTimer, M.frames.XPTrackerLoggerHistory
     M.bar._OnEnter(M.bar); M.tick(1)
     check(M.panel._shown and not H._shown, "hovering the bar shows stats")
     tz._OnEnter(tz); M.tick(1)
@@ -109,51 +109,51 @@ function RUN(addon, fromFixture)
         "history shows the current and the completed level")
     M.bar._OnEnter(M.bar); M.tick(1)
     check(M.panel._shown and not H._shown, "back on the bar swaps to stats")
-    MyXPTrackerDB.showTimer = false; M.tick(1)
+    XPTrackerLoggerDB.showTimer = false; M.tick(1)
     check(not tz._shown, "level timer can be turned off")
-    MyXPTrackerDB.showTimer = true; M.tick(1)
+    XPTrackerLoggerDB.showTimer = true; M.tick(1)
 
     -- settings window
-    SlashCmdList.MYXP("config")
-    local S = M.frames.MyXPTrackerSettings
+    SlashCmdList.XPTRACKERLOGGER("config")
+    local S = M.frames.XPTrackerLoggerSettings
     check(S and S._shown, "settings window opens with /mxp config")
     local function click(cb) cb:SetChecked(not cb:GetChecked()); cb._OnClick(cb) end
     S.pace._OnValueChanged(S.pace, 8)
-    check(MyXPTrackerDB.paceHours == 4, "target slider 8h -> score 100 = 4h  [" .. S.pace.label._text .. " | " .. S.paceNote._text .. "]")
+    check(XPTrackerLoggerDB.paceHours == 4, "target slider 8h -> score 100 = 4h  [" .. S.pace.label._text .. " | " .. S.paceNote._text .. "]")
     click(S.effChecks[2])
-    check(MyXPTrackerDB.effWindow == 1800 and S.effChecks[2]._checked and not S.effChecks[3]._checked, "efficiency window radio -> 30m")
-    MyXPTrackerDB.spanIdx = 1
+    check(XPTrackerLoggerDB.effWindow == 1800 and S.effChecks[2]._checked and not S.effChecks[3]._checked, "efficiency window radio -> 30m")
+    XPTrackerLoggerDB.spanIdx = 1
     click(S.spanChecks[2]); click(S.spanChecks[3])            -- turn off 30m and 1h
     M.panel.plus._OnClick(M.panel.plus)
-    check(MyXPTrackerDB.spanIdx == 4, "+ skips disabled zoom levels (15m -> 4h)")
+    check(XPTrackerLoggerDB.spanIdx == 4, "+ skips disabled zoom levels (15m -> 4h)")
     click(S.spanChecks[4])                                     -- turn off the current one
-    check(MyXPTrackerDB.spanIdx ~= 4 and MyXPTrackerDB.spansOn[MyXPTrackerDB.spanIdx] ~= false, "disabling current zoom moves to an enabled one")
+    check(XPTrackerLoggerDB.spanIdx ~= 4 and XPTrackerLoggerDB.spansOn[XPTrackerLoggerDB.spanIdx] ~= false, "disabling current zoom moves to an enabled one")
     for i = 1, 6 do if S.spanChecks[i]._checked then click(S.spanChecks[i]) end end
     local on = 0
     for i = 1, 6 do if S.spanChecks[i]._checked then on = on + 1 end end
     check(on == 1, "can't disable every zoom level")
     for i = 1, 6 do if not S.spanChecks[i]._checked then click(S.spanChecks[i]) end end
     S.smooth._OnValueChanged(S.smooth, 7)
-    check(MyXPTrackerDB.smooth == 7, "trend slider sets smoothing")
+    check(XPTrackerLoggerDB.smooth == 7, "trend slider sets smoothing")
     click(S.showEff)
-    check(MyXPTrackerDB.showEff == false, "efficiency bar can be hidden")
+    check(XPTrackerLoggerDB.showEff == false, "efficiency bar can be hidden")
     click(S.showEff)
     S.goal:SetText(tostring(M.lvl + 2)); S.goal._OnEnterPressed(S.goal)
     check(c.goal == M.lvl + 2, "goal set from settings")
     S.goal:SetText(""); S.goal._OnEnterPressed(S.goal)
     check(c.goal == nil, "blank goal clears it")
-    SlashCmdList.MYXP("goal " .. (M.lvl + 1))
+    SlashCmdList.XPTRACKERLOGGER("goal " .. (M.lvl + 1))
     local lv = M.lvl
     while M.lvl == lv do M.tick(30); M.gain(400, "kill") end
     check(c.goal == nil, "goal clears itself when reached")
-    SlashCmdList.MYXP("config")
+    SlashCmdList.XPTRACKERLOGGER("config")
     check(not S._shown, "/mxp config toggles it closed")
 
-    SlashCmdList.MYXP("scale 110")
-    check(MyXPTrackerDB.barScale == 1.1, "/mxp scale sets the bar size")
-    SlashCmdList.MYXP("scale 90")
-    check(MyXPTrackerDB.pos.y == -4 and MyXPTrackerDB.posV2, "bar sits 4px from the top by default")
-    for _, cmd in ipairs({ "goal 40", "history", "export", "export log", "pace 3", "smooth 8" }) do SlashCmdList.MYXP(cmd) end
+    SlashCmdList.XPTRACKERLOGGER("scale 110")
+    check(XPTrackerLoggerDB.barScale == 1.1, "/mxp scale sets the bar size")
+    SlashCmdList.XPTRACKERLOGGER("scale 90")
+    check(XPTrackerLoggerDB.pos.y == -4 and XPTrackerLoggerDB.posV2, "bar sits 4px from the top by default")
+    for _, cmd in ipairs({ "goal 40", "history", "export", "export log", "pace 3", "smooth 8" }) do SlashCmdList.XPTRACKERLOGGER(cmd) end
     check(true, "all spans, both time modes and slash commands ran without errors")
 end
 
@@ -161,7 +161,7 @@ end
 function RUN_LARGEST_GAIN(addon)
     M.load(addon)
     resetView()
-    local key, c = next(MyXPTrackerDB.chars)
+    local key, c = next(XPTrackerLoggerDB.chars)
     local big
     for _, e in ipairs(c.log) do if not big or e.xp > big.xp then big = e end end
     M.T = big.t + 600
@@ -170,10 +170,10 @@ function RUN_LARGEST_GAIN(addon)
     M.name, M.realm = key:match("^([^-]+)%-(.+)$")
     M.lvl, M.xp, M.xpmax = big.lvl, big.cur, big.max
     M.login()
-    SlashCmdList.MYXP("panel")
+    SlashCmdList.XPTRACKERLOGGER("panel")
     print(string.format("replaying %d xp gain at %s", big.xp, os.date("%Y-%m-%d %H:%M", big.t)))
     for s = 2, 5 do
-        MyXPTrackerDB.spanIdx = s; M.tick(1)
+        XPTrackerLoggerDB.spanIdx = s; M.tick(1)
         local p, clipped = M.panel, 0
         for i = 1, #p.data do if p.data[i].clipped then clipped = clipped + 1 end end
         print(string.format("  %s view: axis top %s, clipped bars %d", p.spanText._text, p.yLabels[3].label._text, clipped))
@@ -183,15 +183,15 @@ end
 
 -- Session must survive /reload, and be inferred from the log the first time.
 function RUN_SESSION(addon)
-    local key, c = next(MyXPTrackerDB.chars)
+    local key, c = next(XPTrackerLoggerDB.chars)
     M.name, M.realm = key:match("^([^-]+)%-(.+)$")
     local last = c.log[#c.log]
     M.T, M.lvl, M.xp, M.xpmax = c.lastSeen + 5, last.lvl, last.cur, last.max      -- a /reload right after the save
     c.sessionStart = nil                                                       -- as saved by the previous version
     resetView()
-    M.load(addon); M.login(); SlashCmdList.MYXP("panel"); M.tick(1)
+    M.load(addon); M.login(); SlashCmdList.XPTRACKERLOGGER("panel"); M.tick(1)
     local first
-    local L = MyXPTracker.GetLog()
+    local L = XPTrackerLogger.GetLog()
     for i = #L, 1, -1 do
         if i > 1 and L[i].t - L[i - 1].t > 1800 then first = L[i]; break end
     end
@@ -203,27 +203,27 @@ function RUN_SESSION(addon)
     local before = M.panel.values._text:match("[^\n]*kills, [^\n]*")
     -- /reload: new addon instance, same saved table, seconds later
     M.tick(3)
-    M.reload(addon); SlashCmdList.MYXP("panel"); M.tick(1)
+    M.reload(addon); SlashCmdList.XPTRACKERLOGGER("panel"); M.tick(1)
     local after = M.panel.values._text:match("[^\n]*kills, [^\n]*")
     print("  before reload: " .. before .. "\n  after reload:  " .. after)
     check(before == after, "session totals survive /reload")
     -- log out for 2 hours (no OnUpdate while logged out): new session
     M.fire("PLAYER_LOGOUT")
     M.T = M.T + 7200; M.gt = M.gt + 7200
-    M.reload(addon); SlashCmdList.MYXP("panel"); M.tick(1)
-    c = MyXPTrackerDB.chars[M.guid]                    -- reload re-created the saved table
+    M.reload(addon); SlashCmdList.XPTRACKERLOGGER("panel"); M.tick(1)
+    c = XPTrackerLoggerDB.chars[M.guid]                    -- reload re-created the saved table
     check(c.sessionStart >= M.T - 2, "a long logout starts a new session")
 end
 
 -- Save format: logout -> WoW-style SavedVariables text -> reload, plus 7-day rollups.
 function RUN_STORAGE(addon, fixtureBytes)
-    local key, c = next(MyXPTrackerDB.chars)
+    local key, c = next(XPTrackerLoggerDB.chars)
     M.name, M.realm = key:match("^([^-]+)%-(.+)$")
     local last = c.log[#c.log]
     M.T, M.lvl, M.xp, M.xpmax = c.lastSeen + 5, last.lvl, last.cur, last.max
     M.load(addon); M.login(); M.tick(1)
     local before = {}
-    for i, e in ipairs(MyXPTracker.GetLog()) do before[i] = e end
+    for i, e in ipairs(XPTrackerLogger.GetLog()) do before[i] = e end
     local xpBefore = 0
     for _, e in ipairs(before) do xpBefore = xpBefore + e.xp end
 
@@ -231,7 +231,7 @@ function RUN_STORAGE(addon, fixtureBytes)
     print(string.format("  saved file: %.1f KB (was %.1f KB in the old format, %.1fx smaller)",
         #text / 1024, fixtureBytes / 1024, fixtureBytes / #text))
     check(#text < fixtureBytes / 2.5, "compact save format is much smaller")
-    local after = MyXPTracker.GetLog()
+    local after = XPTrackerLogger.GetLog()
     local same = #after == #before
     for i = 1, math.min(#after, #before) do
         local a, b = after[i], before[i]
@@ -242,19 +242,19 @@ function RUN_STORAGE(addon, fixtureBytes)
         end
     end
     check(same, string.format("all %d entries survive save -> reload unchanged", #before))
-    check(#MyXPTracker.GetRollups() == 0, "nothing rolled up while everything is under 7 days old")
+    check(#XPTrackerLogger.GetRollups() == 0, "nothing rolled up while everything is under 7 days old")
 
     -- 8 days later: everything older than 7 days becomes 10-minute rollups
     M.T = M.T + 8 * 86400; M.gt = M.gt + 8 * 86400
     M.reload(addon)
-    local R = MyXPTracker.GetRollups()
+    local R = XPTrackerLogger.GetRollups()
     local rx, rn, rk, rq = 0, 0, 0, 0
     for _, r in ipairs(R) do rx, rn, rk, rq = rx + r.xp, rn + r.n, rk + r.kills, rq + r.quests end
     print(string.format("  after 8 days: %d raw entries, %d rollups holding %d gains / %d xp (%d kills, %d quests)",
-        #MyXPTracker.GetLog(), #R, rn, rx, rk, rq))
-    check(#MyXPTracker.GetLog() == 0 and rn == #before and rx == xpBefore, "old gains rolled up with nothing lost")
+        #XPTrackerLogger.GetLog(), #R, rn, rx, rk, rq))
+    check(#XPTrackerLogger.GetLog() == 0 and rn == #before and rx == xpBefore, "old gains rolled up with nothing lost")
     local text2 = M.reload(addon)
-    check(#MyXPTracker.GetRollups() == #R, "rollups survive save -> reload")
+    check(#XPTrackerLogger.GetRollups() == #R, "rollups survive save -> reload")
     print(string.format("  saved file with rollups only: %.1f KB", #text2 / 1024))
 end
 
@@ -262,7 +262,7 @@ end
 -- Logging in must merge them into one GUID-keyed record, once.
 function RUN_SPLIT(addon)
     local keys, big, small = {}, nil, nil
-    for k, c in pairs(MyXPTrackerDB.chars) do
+    for k, c in pairs(XPTrackerLoggerDB.chars) do
         keys[#keys + 1] = k
         if k:sub(-1) == "-" then small = c else big = c end
     end
@@ -275,9 +275,9 @@ function RUN_SPLIT(addon)
     M.T = small.lastSeen + 60; M.lvl, M.xp, M.xpmax = 38, 30000, 80800
     M.load(addon); M.login(); M.tick(1)
     local n = 0
-    for _ in pairs(MyXPTrackerDB.chars) do n = n + 1 end
-    local c = MyXPTrackerDB.chars[M.guid]
-    local L = MyXPTracker.GetLog()
+    for _ in pairs(XPTrackerLoggerDB.chars) do n = n + 1 end
+    local c = XPTrackerLoggerDB.chars[M.guid]
+    local L = XPTrackerLogger.GetLog()
     check(n == 1 and c ~= nil, "split records merged into one GUID-keyed record")
     check(#L == bigLog + smallLog, string.format("all %d gains kept", bigLog + smallLog))
     local sorted, shifted = true, true
@@ -288,19 +288,19 @@ function RUN_SPLIT(addon)
     check(#c.levels == #big.levels and c.levelStart.lvl == 38 and c.levelStart.t < small.levelStart.t,
         "level history kept and level 38 keeps its original start")
     check(#(c.aliases or {}) == 2, "old keys remembered as aliases: " .. table.concat(c.aliases or {}, " | "))
-    SlashCmdList.MYXP("panel"); M.tick(1)
+    SlashCmdList.XPTRACKERLOGGER("panel"); M.tick(1)
     local s4 = M.panel.avgValues._text:match("4h average") and "" or M.panel.avgValues._text
-    local tz = M.frames.MyXPTrackerTimer; tz._OnEnter(tz); M.tick(1)
-    local hist = M.frames.MyXPTrackerHistory.cols[1]._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local tz = M.frames.XPTrackerLoggerTimer; tz._OnEnter(tz); M.tick(1)
+    local hist = M.frames.XPTrackerLoggerHistory.cols[1]._text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     check(hist:find("37", 1, true) and hist:find("36", 1, true), "level history panel shows 37 and 36 again")
     -- save + reload, then a realm rename: still one record, no double merge
     M.reload(addon)
-    M.realm = "Overdue"
+    M.realm = "New Realm"
     M.reload(addon)
     n = 0
-    for _ in pairs(MyXPTrackerDB.chars) do n = n + 1 end
-    check(n == 1 and #MyXPTracker.GetLog() == bigLog + smallLog, "stable across /reload and a realm rename")
-    check(MyXPTrackerDB.chars[M.guid].realm == "Overdue", "display realm follows the new name")
+    for _ in pairs(XPTrackerLoggerDB.chars) do n = n + 1 end
+    check(n == 1 and #XPTrackerLogger.GetLog() == bigLog + smallLog, "stable across /reload and a realm rename")
+    check(XPTrackerLoggerDB.chars[M.guid].realm == "New Realm", "display realm follows the new name")
 end
 
 -- Level history: 10 rows visible, mouse wheel scrolls through every recorded level.
@@ -308,13 +308,13 @@ function RUN_HISTORY_SCROLL(addon)
     M.load(addon)
     M.xp, M.xpmax, M.lvl = 1000, 80800, 36
     M.login(); M.tick(4)
-    local c = MyXPTrackerDB.chars[M.guid]
+    local c = XPTrackerLoggerDB.chars[M.guid]
     for lvl = 12, 35 do                                   -- 24 completed levels (tracking began at 12)
         c.levels[#c.levels + 1] = { lvl = lvl, start = M.T - (40 - lvl) * 7200, ding = M.T - (39 - lvl) * 7200,
             played = 3000 + lvl * 60, real = 7200, playedExact = true, sessions = 1, deaths = lvl % 3,
             kills = 100 + lvl, quests = 5, xpKill = 1, xpQuest = 1, xpOther = 0, zone = "Somewhere" }
     end
-    local H, tz = M.frames.MyXPTrackerHistory, M.frames.MyXPTrackerTimer
+    local H, tz = M.frames.XPTrackerLoggerHistory, M.frames.XPTrackerLoggerTimer
     tz._OnEnter(tz); M.tick(1)
     local function rows()
         local t = {}
@@ -324,7 +324,7 @@ function RUN_HISTORY_SCROLL(addon)
     end
     local r = rows()
     print("  history default: " .. H.sub._text .. " | first " .. r[1] .. ", last " .. r[#r])
-    check(MyXPTrackerDB.recentLevels == 10 and #r == 10, "10 rows visible by default")
+    check(XPTrackerLoggerDB.recentLevels == 10 and #r == 10, "10 rows visible by default")
     check(r[1] == "36 now" and r[10] == "27", "starts with the level in progress, newest first")
     check(H.thumb._shown and H.track._shown, "scrollbar shown when there are more rows than fit")
     for _ = 1, 3 do H._OnMouseWheel(H, -1) end
@@ -346,10 +346,10 @@ function RUN_SCALE(addon)
     M.load(addon)
     M.xp, M.xpmax, M.lvl = 1000, 80800, 38
     M.login(); M.tick(4)
-    MyXPTrackerDB.gameTime, MyXPTrackerDB.spansOn, MyXPTrackerDB.paceHours = false, {}, 3
+    XPTrackerLoggerDB.gameTime, XPTrackerLoggerDB.spansOn, XPTrackerLoggerDB.paceHours = false, {}, 3
     for i = 1, 60 do M.tick(30); M.gain(220, "kill") end   -- ~26k xp/hr of kills
-    SlashCmdList.MYXP("panel")
-    MyXPTrackerDB.spanIdx = 2; M.tick(1)
+    SlashCmdList.XPTRACKERLOGGER("panel")
+    XPTrackerLoggerDB.spanIdx = 2; M.tick(1)
     local P = M.panel
     local labels, shown = {}, {}
     for k, ref in ipairs(P.refs) do
@@ -382,4 +382,36 @@ function RUN_SCALE(addon)
     local i = 30
     P.hits[i]._OnEnter(P.hits[i]); M.tick(1)
     check(P.data[i].lvlRate > 0, "bar has a level pace")
+end
+
+-- Rename from MyXPTracker: with the old addon still installed (its MyXPTrackerDB loaded), the first login
+-- copies the data over, hides the old bar, disables the old addon and says so. Only once.
+function RUN_MIGRATE(addon)
+    local legacy = MyXPTrackerDB
+    local key, oldc = next(legacy.chars)
+    local oldCount, oldLevels = #oldc.log, #(oldc.levels or {})
+    local oldBar = CreateFrame("Frame", "MyXPTrackerFrame"); oldBar:Show()
+    _G.MyXPTrackerFrame = oldBar
+    oldBar:SetScript("OnUpdate", function() end)
+    local disabled = {}
+    C_AddOns = { DisableAddOn = function(name) disabled[#disabled + 1] = name end }
+    M.name, M.realm = key:match("^([^-]+)%-(.+)$")
+    local last = oldc.log[#oldc.log]
+    M.T, M.lvl, M.xp, M.xpmax = (oldc.lastSeen or last.t) + 5, last.lvl, last.cur, last.max
+    check(XPTrackerLoggerDB == nil, "new addon starts with no saved data of its own")
+    M.load(addon); M.login(); M.tick(4)
+    local newc = XPTrackerLoggerDB and XPTrackerLoggerDB.chars[M.guid]
+    check(newc ~= nil and XPTrackerLoggerDB ~= MyXPTrackerDB, "old data copied into XPTrackerLoggerDB")
+    check(#XPTrackerLogger.GetLog() == oldCount and #newc.levels == oldLevels,
+        string.format("all %d XP gains and %d levels came across", oldCount, oldLevels))
+    check(#MyXPTrackerDB.chars[key].log == oldCount, "old addon's own data left untouched")
+    check(disabled[1] == "MyXPTracker" and not oldBar._shown and oldBar._OnUpdate == nil, "old addon disabled and its bar hidden")
+    local said = false
+    for _, line in ipairs(M.printed) do if line:find("copied your data from MyXPTracker", 1, true) then said = true end end
+    check(said, "chat says what happened")
+    -- next login: new data already exists, nothing is copied again
+    disabled = {}
+    C_AddOns = { DisableAddOn = function(name) disabled[#disabled + 1] = name end }
+    M.reload(addon)
+    check(#disabled == 0 and #XPTrackerLogger.GetLog() == oldCount, "no second migration on the next login")
 end

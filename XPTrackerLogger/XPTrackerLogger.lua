@@ -1,7 +1,7 @@
--- MyXPTracker: rolling XP/hr + level%/hr averages shown at top of screen.
+-- XP Tracker Logger: rolling XP/hr + level%/hr averages shown at top of screen.
 -- Hover the bar for a panel with rates, time-to-level, kills, level history,
 -- goal ETA and a zoomable graph (realtime or gametime) coloured by XP source.
--- Every XP gain and every level-up is saved to SavedVariables (MyXPTrackerDB).
+-- Every XP gain and every level-up is saved to SavedVariables (XPTrackerLoggerDB).
 
 local ADDON = ...
 
@@ -466,13 +466,13 @@ local function onLevelUp(newLevel)
             totalPlayed = totalPlayedNow(),         -- character's total /played at the ding
         }
         chr.levels[#chr.levels + 1] = rec
-        print(string.format("|cff88ccffMyXPTracker:|r level %d took %s played%s, %s real%s  |cffaaaaaa(%d kills, %d quests, %d deaths)|r",
+        print(string.format("|cff88ccffXP Logger:|r level %d took %s played%s, %s real%s  |cffaaaaaa(%d kills, %d quests, %d deaths)|r",
             rec.lvl, fmtTime(rec.played), rec.playedExact and "" or "*", fmtTime(rec.real), rec.partial and "*" or "",
             rec.kills, rec.quests, rec.deaths))
     end
     chr.levelStart = { lvl = newLevel, t = now, o = o, exact = true, sessions = 1, deaths = 0 }
     if chr.goal and newLevel >= chr.goal then
-        print(string.format("|cff88ccffMyXPTracker:|r goal level %d reached! Set a new one with /mxp goal or in settings.", chr.goal))
+        print(string.format("|cff88ccffXP Logger:|r goal level %d reached! Set a new one with /xptl goal or in settings.", chr.goal))
         chr.goal = nil
         if refreshSettings then refreshSettings() end
     end
@@ -617,7 +617,7 @@ local function showBarTip(i)
 end
 
 local function createPanel()
-    panel = CreateFrame("Frame", "MyXPTrackerPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    panel = CreateFrame("Frame", "XPTrackerLoggerPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     panel:SetSize(PANEL_W, 300)
     panel:SetFrameStrata("DIALOG")        -- below TOOLTIP so bar tooltips draw on top
     panel:SetClampedToScreen(true)
@@ -626,7 +626,9 @@ local function createPanel()
 
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", 8, -9)
-    title:SetText("MyXPTracker")
+    title:SetText("XP Logger")
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
 
     -- [-] [span] [+] [Realtime/Gametime]
     panel.mode = makeButton(panel, "Realtime", 70)
@@ -652,6 +654,7 @@ local function createPanel()
     gi:SetTexCoord(0.1, 0.9, 0.1, 0.9)
     panel.gear.icon = gi
     panel.gear:SetScript("OnClick", function() toggleSettings() end)
+    title:SetPoint("TOPRIGHT", panel.gear, "TOPLEFT", -4, -5)   -- truncate rather than run under the buttons
     panel.mode:SetScript("OnClick", function() db.gameTime = not db.gameTime; updatePanel() end)
 
     panel.avgLabels = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1060,7 +1063,7 @@ end
 -- level history panel (hover the level timer on the bar)
 ---------------------------------------------------------------------------
 local function createHistory()
-    hist = CreateFrame("Frame", "MyXPTrackerHistory", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    hist = CreateFrame("Frame", "XPTrackerLoggerHistory", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     hist:SetSize(PANEL_W, 120)
     hist:SetFrameStrata("DIALOG")
     hist:SetClampedToScreen(true)
@@ -1206,7 +1209,7 @@ end
 local exportFrame
 local function showExport(title, body)
     if not exportFrame then
-        local f = CreateFrame("Frame", "MyXPTrackerExport", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local f = CreateFrame("Frame", "XPTrackerLoggerExport", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
         f:SetSize(560, 380)
         f:SetPoint("CENTER")
         f:SetFrameStrata("DIALOG")
@@ -1220,7 +1223,7 @@ local function showExport(title, body)
         f.title:SetPoint("TOPLEFT", 10, -10)
         local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
         close:SetPoint("TOPRIGHT", 0, 0)
-        local sf = CreateFrame("ScrollFrame", "MyXPTrackerExportScroll", f, "UIPanelScrollFrameTemplate")
+        local sf = CreateFrame("ScrollFrame", "XPTrackerLoggerExportScroll", f, "UIPanelScrollFrameTemplate")
         sf:SetPoint("TOPLEFT", 10, -32)
         sf:SetPoint("BOTTOMRIGHT", -30, 10)
         local eb = CreateFrame("EditBox", nil, sf)
@@ -1311,13 +1314,13 @@ end
 local function setGoal(n, quiet)
     if not n or n <= lastLevel then
         chr.goal = nil
-        if not quiet then print("MyXPTracker: goal cleared. Usage: /mxp goal <level>") end
+        if not quiet then print("XP Logger: goal cleared. Usage: /xptl goal <level>") end
         return
     end
     chr.goal = math.floor(n)
     local x, est = xpToReach(chr.goal)
     local s = windowStats(3600, time())
-    print(string.format("MyXPTracker: goal level %d, %s xp to go%s, ETA %s at 1h rate",
+    print(string.format("XP Logger: goal level %d, %s xp to go%s, ETA %s at 1h rate",
         chr.goal, x and fmt(x) or "?", est and " (default XP table)" or "", x and eta(x, s.rate) or "--"))
 end
 
@@ -1347,7 +1350,7 @@ end
 
 local function makeSlider(parent, x, y, w, minV, maxV, step, onChange)
     sliderN = sliderN + 1
-    local name = "MyXPTrackerSlider" .. sliderN
+    local name = "XPTrackerLoggerSlider" .. sliderN
     local ok, sl = pcall(CreateFrame, "Slider", name, parent, "OptionsSliderTemplate")
     if not ok or not sl then
         sl = CreateFrame("Slider", name, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -1402,7 +1405,7 @@ local function applyAll()
 end
 
 local function createSettings()
-    local S = CreateFrame("Frame", "MyXPTrackerSettings", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local S = CreateFrame("Frame", "XPTrackerLoggerSettings", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     settings = S
     S:SetSize(300, 530)
     S:SetPoint("CENTER")
@@ -1416,13 +1419,16 @@ local function createSettings()
     S:SetScript("OnDragStart", S.StartMoving)
     S:SetScript("OnDragStop", S.StopMovingOrSizing)
     S:Hide()
-    if UISpecialFrames then table.insert(UISpecialFrames, "MyXPTrackerSettings") end   -- Esc closes
+    if UISpecialFrames then table.insert(UISpecialFrames, "XPTrackerLoggerSettings") end   -- Esc closes
 
     local t = S:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     t:SetPoint("TOPLEFT", 12, -12)
-    t:SetText("MyXPTracker settings")
+    t:SetText("XP Tracker Logger settings")
+    t:SetJustifyH("LEFT")
+    t:SetWordWrap(false)
     local close = CreateFrame("Button", nil, S, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", 0, 0)
+    t:SetPoint("TOPRIGHT", close, "TOPLEFT", 0, -12)
 
     -- Efficiency bar ------------------------------------------------------
     header(S, "Efficiency bar", -42)
@@ -1537,7 +1543,7 @@ toggleSettings = function()
 end
 
 local function createFrame()
-    frame = CreateFrame("Frame", "MyXPTrackerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    frame = CreateFrame("Frame", "XPTrackerLoggerFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     frame:SetSize(300, 24)
     frame:SetFrameStrata("MEDIUM")
     frame:SetClampedToScreen(true)
@@ -1549,7 +1555,7 @@ local function createFrame()
     text:SetPoint("LEFT", 12, 0)
 
     -- level timer: gametime at this level, small and grey; hover it for level history
-    timerZone = CreateFrame("Frame", "MyXPTrackerTimer", frame)
+    timerZone = CreateFrame("Frame", "XPTrackerLoggerTimer", frame)
     timerZone:SetPoint("TOPRIGHT", 0, 0)
     timerZone:SetPoint("BOTTOMRIGHT", 0, 0)
     timerZone:SetWidth(60)
@@ -1572,7 +1578,7 @@ local function createFrame()
     timerZone:SetScript("OnLeave", scheduleHide)
 
     -- efficiency bar: thin strip under the top display
-    eff = CreateFrame("Frame", "MyXPTrackerEff", frame)
+    eff = CreateFrame("Frame", "XPTrackerLoggerEff", frame)
     eff:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", 3, -1)
     eff:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -3, -1)
     eff:SetHeight(EFF_HEIGHT)
@@ -1613,14 +1619,14 @@ local function createFrame()
         end
     else
         panel = nil
-        print("|cffff5555MyXPTracker: hover panel failed to build:|r " .. tostring(err))
+        print("|cffff5555XP Logger: hover panel failed to build:|r " .. tostring(err))
     end
     local okH, errH = pcall(createHistory)
     if okH then
         hist:SetPoint("TOPRIGHT", eff, "BOTTOMRIGHT", 3, 0)
     else
         hist = nil
-        print("|cffff5555MyXPTracker: history panel failed to build:|r " .. tostring(errH))
+        print("|cffff5555XP Logger: history panel failed to build:|r " .. tostring(errH))
     end
     frame:SetScript("OnEnter", showPanel)
     frame:SetScript("OnLeave", scheduleHide)
@@ -1652,7 +1658,7 @@ local function createFrame()
             local ok2, err2 = pcall(refresh)
             if not ok2 and not frame.errShown then
                 frame.errShown = true
-                print("|cffff5555MyXPTracker error:|r " .. tostring(err2))
+                print("|cffff5555XPTrackerLogger error:|r " .. tostring(err2))
             end
         end
     end)
@@ -1785,7 +1791,7 @@ local function resolveCharacter()
         if #recs > 1 then
             local names = {}
             for _, r in ipairs(recs) do names[#names + 1] = '"' .. r.k .. '"' end
-            print("|cff88ccffMyXPTracker:|r merged saved data for " .. name .. " (" .. table.concat(names, ", ") .. ")")
+            print("|cff88ccffXP Logger:|r merged saved data for " .. name .. " (" .. table.concat(names, ", ") .. ")")
         end
     end
     db.chars[key] = base
@@ -1810,7 +1816,7 @@ local function saveLog()
 end
 
 -- small API (used by the test harness; handy for other addons too)
-MyXPTracker = {
+XPTrackerLogger = {
     GetLog = function() return log end,
     GetRollups = function() return rollups end,
     Save = function() saveLog() end,
@@ -1818,6 +1824,24 @@ MyXPTracker = {
 
 local KILL_MARK = COMBATLOG_XPGAIN_FIRSTPERSON and COMBATLOG_XPGAIN_FIRSTPERSON:match("%%s(.-)%%d")
 if not KILL_MARK or KILL_MARK == "" then KILL_MARK = " dies, you gain " end
+
+local migratedFromOld = false
+local function deepCopy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = deepCopy(x) end
+    return t
+end
+
+-- after copying MyXPTracker's data: hide its bar this session and switch it off from the next reload
+local function retireOldAddon()
+    local old = _G.MyXPTrackerFrame
+    if old then old:SetScript("OnUpdate", nil); old:Hide() end
+    local disable = (C_AddOns and C_AddOns.DisableAddOn) or DisableAddOn
+    if disable then pcall(disable, "MyXPTracker") end
+    print("|cff88ccffXP Logger:|r copied your data from MyXPTracker (the addon's old name) and disabled it. "
+        .. "You can uninstall MyXPTracker now.")
+end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
@@ -1831,8 +1855,14 @@ ev:RegisterEvent("PLAYER_DEAD")
 ev:RegisterEvent("PLAYER_LOGOUT")
 ev:SetScript("OnEvent", function(_, event, arg1, arg2)
     if event == "ADDON_LOADED" and arg1 == ADDON then
-        MyXPTrackerDB = MyXPTrackerDB or {}
-        db = MyXPTrackerDB
+        -- Renamed from MyXPTracker in 0.15. Its saved data lives in MyXPTracker.lua, which WoW only
+        -- loads while that addon is installed; the TOC lists it under OptionalDeps so it loads first.
+        if XPTrackerLoggerDB == nil and type(MyXPTrackerDB) == "table" then
+            XPTrackerLoggerDB = deepCopy(MyXPTrackerDB)
+            migratedFromOld = true
+        end
+        XPTrackerLoggerDB = XPTrackerLoggerDB or {}
+        db = XPTrackerLoggerDB
         db.chars = db.chars or {}
         db.xpNeed = db.xpNeed or {}
         db.pos = db.pos or DEFAULT_POS()
@@ -1884,8 +1914,9 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
             chr.levelStart.sessions = (chr.levelStart.sessions or 1) + 1
         end
         if C_Timer then C_Timer.After(3, requestPlayed) else requestPlayed() end
+        if migratedFromOld then retireOldAddon() end
         local ok, err = pcall(createFrame)
-        if not ok then print("|cffff5555MyXPTracker error:|r " .. tostring(err)) end
+        if not ok then print("|cffff5555XPTrackerLogger error:|r " .. tostring(err)) end
     elseif not log then
         return
     elseif event == "PLAYER_XP_UPDATE" then
@@ -1907,8 +1938,8 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2)
 end)
 
 local function printHistory()
-    if #chr.levels == 0 then print("MyXPTracker: no completed levels recorded yet") return end
-    print("|cff88ccffMyXPTracker level history|r (" .. charKey .. ")  |cffaaaaaa* = incomplete|r")
+    if #chr.levels == 0 then print("XP Logger: no completed levels recorded yet") return end
+    print("|cff88ccffXP Logger level history|r (" .. charKey .. ")  |cffaaaaaa* = incomplete|r")
     for i = math.max(1, #chr.levels - 14), #chr.levels do
         local l = chr.levels[i]
         print(string.format("  %d: %s%s played, %s%s real, %d sess  |cffaaaaaa%d kills, %d quests, %d deaths, %s, %s|r",
@@ -1917,18 +1948,19 @@ local function printHistory()
     end
 end
 
-SLASH_MYXP1 = "/mxp"
-SlashCmdList["MYXP"] = function(msg)
+SLASH_XPTRACKERLOGGER1 = "/xptl"
+SLASH_XPTRACKERLOGGER2 = "/mxp"           -- the old command keeps working
+SlashCmdList["XPTRACKERLOGGER"] = function(msg)
     msg = (msg or ""):lower()
     local cmd, rest = msg:match("^(%S*)%s*(.-)$")
     if cmd == "lock" then
-        db.locked = true; print("MyXPTracker: locked")
+        db.locked = true; print("XP Logger: locked")
     elseif cmd == "unlock" then
-        db.locked = false; print("MyXPTracker: unlocked, drag to move")
+        db.locked = false; print("XP Logger: unlocked, drag to move")
     elseif cmd == "resetpos" then
         db.pos = DEFAULT_POS(); applyPosition()
     elseif cmd == "panel" then
-        if panel then showPanel() else print("MyXPTracker: panel not built") end
+        if panel then showPanel() else print("XP Logger: panel not built") end
     elseif cmd == "goal" then
         setGoal(tonumber(rest))
     elseif cmd == "config" or cmd == "settings" or cmd == "options" then
@@ -1937,42 +1969,42 @@ SlashCmdList["MYXP"] = function(msg)
         local n = tonumber(rest)
         if n and n > 0 then
             db.paceHours = n
-            print(string.format("MyXPTracker: efficiency 100 = 1 level per %s, 50 = 1 level per %s",
+            print(string.format("XP Logger: efficiency 100 = 1 level per %s, 50 = 1 level per %s",
                 shortDur(n * 3600), shortDur(n * 7200)))
             refresh()
         else
-            print("MyXPTracker: /mxp pace <hours per level for 100>  (currently " .. db.paceHours .. ")")
+            print("XP Logger: /xptl pace <hours per level for 100>  (currently " .. db.paceHours .. ")")
         end
     elseif cmd == "scale" then
         local n = tonumber(rest)
         if n and n >= 70 and n <= 150 then
             db.barScale = n / 100
             applyPosition()
-            print(string.format("MyXPTracker: bar size %d%%", n))
+            print(string.format("XP Logger: bar size %d%%", n))
         else
-            print(string.format("MyXPTracker: /mxp scale <70-150>  (currently %d%%)", math.floor(db.barScale * 100 + 0.5)))
+            print(string.format("XP Logger: /xptl scale <70-150>  (currently %d%%)", math.floor(db.barScale * 100 + 0.5)))
         end
     elseif cmd == "clip" then
         db.clip = not db.clip
-        print("MyXPTracker: graph clipping of quest-sized spikes " .. (db.clip and "on" or "off"))
+        print("XP Logger: graph clipping of quest-sized spikes " .. (db.clip and "on" or "off"))
         if panel and panel:IsShown() then updatePanel() end
     elseif cmd == "smooth" then
         local n = tonumber(rest)
         if n and n >= 1 and n <= GRAPH_BARS then
             db.smooth = math.floor(n)
-            print("MyXPTracker: trend line averages " .. db.smooth .. " bars")
+            print("XP Logger: trend line averages " .. db.smooth .. " bars")
             if panel and panel:IsShown() then updatePanel() end
         else
-            print("MyXPTracker: /mxp smooth <1-" .. GRAPH_BARS .. ">  (currently " .. db.smooth .. ")")
+            print("XP Logger: /xptl smooth <1-" .. GRAPH_BARS .. ">  (currently " .. db.smooth .. ")")
         end
     elseif cmd == "history" then
         printHistory()
     elseif cmd == "export" then
         if rest == "log" then exportLog() else exportLevels() end
     elseif cmd == "log" then
-        print(string.format("MyXPTracker: %d log entries for %s (written to disk on /reload or logout)", #log, charKey))
+        print(string.format("XP Logger: %d log entries for %s (written to disk on /reload or logout)", #log, charKey))
     else
-        print("MyXPTracker: /mxp config | goal <lvl> | scale <%> | pace <hrs> | smooth <bars> | clip | history | export | export log | lock | unlock | resetpos | panel | log")
+        print("XP Logger: /xptl config | goal <lvl> | scale <%> | pace <hrs> | smooth <bars> | clip | history | export | export log | lock | unlock | resetpos | panel | log")
     end
     refreshSettings()
 end

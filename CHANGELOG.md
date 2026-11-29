@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Renamed to XP Tracker Logger** (folder/TOC `XPTrackerLogger`) because of a name clash. Slash command
+  is now `/xptl` (`/mxp` still works). Install it while the old MyXPTracker is still installed and log in once:
+  it copies your saved data, hides and disables MyXPTracker, and tells you in chat. If MyXPTracker was already
+  removed, `py tools\import_sqlite.py --migrate` copies the old saved data file (game closed). The release zip
+  also carries a code-free `MyXPTracker` stand-in (only loads the old saved data), so updating through WowUp,
+  which removes the old folder, still migrates on the first login. The importer
+  reads both the new and the old file names. Release zips are now `XPTrackerLogger-<version>-forever.zip`.
 - Importer finds WoW Forever wherever it's installed: last-used folder, the Battle.net install location in
   the Windows registry, then common folders on every drive (including one folder deep, e.g.
   `D:\Games\World of Warcraft`). If it can't decide it asks you to pick or paste the path, and remembers

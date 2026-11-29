@@ -12,13 +12,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import import_sqlite as imp  # noqa: E402
 
 
-def make_install(root, *parts):
-    """Create <root>/<parts>/World of Warcraft/_forever_/WTF/Account/ACC/SavedVariables/MyXPTracker.lua."""
+def make_install(root, *parts, name="XPTrackerLogger.lua", var="XPTrackerLoggerDB"):
+    """Create <root>/<parts>/World of Warcraft/_forever_/WTF/Account/ACC/SavedVariables/<name>."""
     forever = os.path.join(root, *parts, "World of Warcraft", "_forever_")
     sv = os.path.join(forever, "WTF", "Account", "123#1", "SavedVariables")
     os.makedirs(sv)
-    with open(os.path.join(sv, "MyXPTracker.lua"), "w") as f:
-        f.write("MyXPTrackerDB = { chars = {} }\n")
+    with open(os.path.join(sv, name), "w") as f:
+        f.write(f"\n{var} = {{\n[\"chars\"] = {{\n}},\n}}\n")
     return forever
 
 
@@ -78,6 +78,18 @@ class FindWow(unittest.TestCase):
         answers = [os.path.join(self.root, "typo"), os.path.dirname(forever)]
         with mock.patch.object(builtins, "input", side_effect=answers):
             self.assertEqual(self.quiet(imp.find_wow, None, interactive=True), forever)
+
+    def test_old_name_still_found_and_migrated(self):
+        forever = make_install(self.root, "C", name="MyXPTracker.lua", var="MyXPTrackerDB")
+        files = imp.sv_files(forever)
+        self.assertEqual([os.path.basename(f) for f in files], ["MyXPTracker.lua"])
+        n = self.quiet(imp.migrate_saved_variables, forever)
+        self.assertEqual(n, 1)
+        new = [f for f in imp.sv_files(forever) if f.endswith("XPTrackerLogger.lua")][0]
+        text = open(new).read()
+        self.assertIn("XPTrackerLoggerDB = {", text)
+        self.assertEqual(imp.LuaParser(text).file()["XPTrackerLoggerDB"]["chars"], [])
+        self.assertEqual(self.quiet(imp.migrate_saved_variables, forever), 0)   # never overwrites
 
     def test_not_found_non_interactive_explains(self):
         with self.assertRaises(SystemExit) as e:

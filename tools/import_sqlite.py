@@ -1,4 +1,4 @@
-"""MyXPTracker -> SQLite importer (part 2).
+"""XP Tracker Logger -> SQLite importer.
 
 Reads the addon's SavedVariables file(s) and merges them into a SQLite database.
 Safe to run any number of times: every row has a natural key, so re-importing the
@@ -8,7 +8,7 @@ quest tag that was still pending last time). Then it rewrites the level report.
 Run it after you log out (WoW only writes SavedVariables on logout or /reload):
 
     py tools\\import_sqlite.py
-    py tools\\import_sqlite.py --sv "D:\\...\\SavedVariables\\MyXPTracker.lua" --db data\\myxptracker.db
+    py tools\\import_sqlite.py --sv "D:\\...\\SavedVariables\\XPTrackerLogger.lua" --db data\\myxptracker.db
 
 No third-party packages needed (Python 3.9+).
 """
@@ -25,7 +25,9 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETTINGS_FILE = os.path.join(ROOT, "data", "importer_settings.json")   # remembers the WoW folder (git-ignored)
-SV_GLOB = os.path.join("WTF", "Account", "*", "SavedVariables", "MyXPTracker.lua")
+SV_NAME, SV_VAR = "XPTrackerLogger.lua", "XPTrackerLoggerDB"
+OLD_SV_NAME, OLD_SV_VAR = "MyXPTracker.lua", "MyXPTrackerDB"          # the addon's name before 0.15
+SV_DIRS = os.path.join("WTF", "Account", "*", "SavedVariables")
 DEFAULT_DB = os.path.join(ROOT, "data", "myxptracker.db")
 DEFAULT_REPORTS = os.path.join(ROOT, "reports")
 SRC_CODES = {"k": "kill", "q": "quest", "o": "other"}
@@ -225,7 +227,7 @@ def forever_dir(path):
     if not path:
         return None
     p = os.path.abspath(os.path.expanduser(path.strip().strip('"')))
-    if os.path.isfile(p):                                   # ...\_forever_\WTF\Account\X\SavedVariables\MyXPTracker.lua
+    if os.path.isfile(p):                                   # ...\_forever_\WTF\Account\X\SavedVariables\XPTrackerLogger.lua
         p = os.path.dirname(p)
     for _ in range(6):                                      # walk up until we find the folder that holds WTF
         if os.path.isdir(os.path.join(p, "WTF")):
@@ -242,7 +244,36 @@ def forever_dir(path):
 
 
 def sv_files(wow_dir):
-    return sorted(glob.glob(os.path.join(wow_dir, SV_GLOB))) if wow_dir else []
+    """Saved data files: the current name, plus the old MyXPTracker name (re-importing it adds nothing new)."""
+    if not wow_dir:
+        return []
+    out = []
+    for name in (SV_NAME, OLD_SV_NAME):
+        out += sorted(glob.glob(os.path.join(wow_dir, SV_DIRS, name)))
+    return out
+
+
+def migrate_saved_variables(wow_dir):
+    """Copy MyXPTracker.lua to XPTrackerLogger.lua (renaming the variable) where the new file doesn't exist.
+    For people who removed the old addon before installing the new one. Run with the game closed."""
+    done = 0
+    for d in sorted(glob.glob(os.path.join(wow_dir, SV_DIRS))):
+        old, new = os.path.join(d, OLD_SV_NAME), os.path.join(d, SV_NAME)
+        if not os.path.exists(old):
+            continue
+        if os.path.exists(new):
+            print(f"  {new} already exists, left alone")
+            continue
+        text = open(old, encoding="utf-8", errors="replace").read()
+        text, n = re.subn(r"^(\s*)" + OLD_SV_VAR + r"(\s*=)", r"\g<1>" + SV_VAR + r"\g<2>", text, count=1, flags=re.M)
+        if not n:
+            print(f"  {old}: no {OLD_SV_VAR} in it, skipped")
+            continue
+        with open(new, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"  {old}\n    -> {new}")
+        done += 1
+    return done
 
 
 def load_settings():
@@ -330,7 +361,7 @@ def find_wow(explicit=None, interactive=None):
     if len(found) == 1:
         choice = found[0]
     elif found and interactive:
-        print("Found more than one WoW Forever install with MyXPTracker data:")
+        print("Found more than one WoW Forever install with XP Tracker Logger data:")
         for i, d in enumerate(found, 1):
             print(f"  {i}) {d}")
         while True:
@@ -351,7 +382,7 @@ def find_wow(explicit=None, interactive=None):
             if choice and sv_files(choice):
                 break
             if choice:
-                print("  Found WoW there, but no MyXPTracker data yet: log in with the addon once, then log out.")
+                print("  Found WoW there, but no XP Tracker Logger data yet: log in with the addon once, then log out.")
             else:
                 print("  No WTF folder there. Try again (or Ctrl+C to quit).")
     else:
@@ -443,7 +474,7 @@ def count(con, table):
 def import_file(con, path):
     text = open(path, encoding="utf-8", errors="replace").read()
     sv = LuaParser(text).file()
-    db = sv.get("MyXPTrackerDB") or {}
+    db = sv.get(SV_VAR) or sv.get(OLD_SV_VAR) or {}
     chars = db.get("chars") or {}
     cur = con.cursor()
     cur.execute("INSERT INTO imports (at, source_file, file_mtime) VALUES (?, ?, ?)",
@@ -548,7 +579,7 @@ def write_reports(con, outdir, tz):
     def local(t, fmt="%Y-%m-%d %H:%M"):
         return dt.datetime.fromtimestamp(t, tz).strftime(fmt) if t else ""
 
-    md = ["# MyXPTracker level report", "",
+    md = ["# XP Tracker Logger level report", "",
           f"_Generated {dt.datetime.now(tz).strftime('%Y-%m-%d %H:%M')} from `{os.path.basename(DEFAULT_DB)}`._", "",
           "**Played** = in-game time at that level (from `/played`). **Real** = clock time from the previous "
           "level-up, including time logged out. `*` = incomplete (tracking began part-way through the level).", ""]
@@ -620,13 +651,22 @@ def write_reports(con, outdir, tz):
 # --------------------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--sv", nargs="*", help="SavedVariables MyXPTracker.lua file(s); default: search under --wow")
+    ap.add_argument("--sv", nargs="*", help="SavedVariables XPTrackerLogger.lua file(s); default: search under --wow")
     ap.add_argument("--wow", help="your World of Warcraft or _forever_ folder (also WOW_FOREVER_DIR); "
                                    "default: the last one used, else found automatically")
     ap.add_argument("--db", default=DEFAULT_DB)
     ap.add_argument("--reports", default=DEFAULT_REPORTS)
     ap.add_argument("--tz", help="IANA time zone for the report (default: this computer's)")
+    ap.add_argument("--migrate", action="store_true",
+                    help="copy old MyXPTracker saved data to XPTrackerLogger (close the game first), then exit")
     args = ap.parse_args()
+
+    if args.migrate:
+        wow = find_wow(args.wow)
+        print("Copying MyXPTracker saved data to XPTrackerLogger (make sure WoW is closed):")
+        n = migrate_saved_variables(wow)
+        print(f"Done: {n} file(s) copied." if n else "Nothing to copy.")
+        return
 
     if args.sv:
         files = args.sv
@@ -634,7 +674,7 @@ def main():
         wow = find_wow(args.wow)
         files = sv_files(wow)
         if not files:
-            sys.exit(f"No MyXPTracker data under {wow}. Log in with the addon once, then log out (or /reload), "
+            sys.exit(f"No XP Tracker Logger data under {wow}. Log in with the addon once, then log out (or /reload), "
                      "and run this again.")
     tz = None
     if args.tz:

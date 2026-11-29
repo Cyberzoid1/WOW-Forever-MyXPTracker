@@ -1,4 +1,4 @@
-"""Project images for MyXPTracker: 1280x640 social preview + 512x512 icon.
+"""Project images for XP Tracker Logger: 1280x640 social preview + 512x512 icon.
 Original artwork in the addon's own UI style (no Blizzard logos or assets).
 
     pip install pillow
@@ -140,7 +140,8 @@ def banner():
 
     # left: title block
     lx = 88 * S
-    d.text((lx, 190 * S), "MyXPTracker", font=font(SERIF_B, 74), fill=GOLD, anchor="ls")
+    d.text((lx, 118 * S), "XP Tracker", font=font(SERIF_B, 72), fill=GOLD, anchor="ls")
+    d.text((lx, 188 * S), "Logger", font=font(SERIF_B, 72), fill=GOLD_SOFT, anchor="ls")
     d.text((lx + 2 * S, 250 * S), "Leveling tracker for WoW Forever", font=font(SANS, 34), fill=WHITE, anchor="ls")
     pace_bar(d, lx, 290 * S, 540 * S, 14 * S)
     d.text((lx, 340 * S), "XP/hr  ·  pace score  ·  time to level", font=font(SANS, 25), fill=MUTED, anchor="ls")
