@@ -13,3 +13,5 @@ Thumbs.db
 # release build output
 .release/
 *.zip
+# Windows shortcuts (local convenience links)
+*.lnk
