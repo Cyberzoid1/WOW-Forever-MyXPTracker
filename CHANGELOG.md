@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.15.0
 - **Renamed to XP Tracker Logger** (folder/TOC `XPTrackerLogger`) because of a name clash. Slash command
   is now `/xptl` (`/mxp` still works). Install it while the old MyXPTracker is still installed and log in once:
   it copies your saved data, hides and disables MyXPTracker, and tells you in chat. If MyXPTracker was already
@@ -8,10 +8,12 @@
   also carries a code-free `MyXPTracker` stand-in (only loads the old saved data), so updating through WowUp,
   which removes the old folder, still migrates on the first login. The importer
   reads both the new and the old file names. Release zips are now `XPTrackerLogger-<version>-forever.zip`.
+  The hover panel title is now "XP Logger".
 - Importer finds WoW Forever wherever it's installed: last-used folder, the Battle.net install location in
   the Windows registry, then common folders on every drive (including one folder deep, e.g.
   `D:\Games\World of Warcraft`). If it can't decide it asks you to pick or paste the path, and remembers
   it. Accepts the WoW folder, `_forever_`, `WTF` or the SavedVariables file.
+- README: screenshots, refreshed feature list, project banner and icon.
 
 ## v0.14.0
 - **Fix: history appeared to vanish after a realm rename.** Characters were stored under "Name-Realm"; when
