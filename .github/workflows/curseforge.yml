@@ -1,0 +1,64 @@
+# Uploads a GitHub release's -forever zip to CurseForge.
+# Runs automatically after each tagged release (called from release.yml), or by hand:
+#   Actions -> CurseForge upload -> Run workflow -> tag (e.g. v0.15.0)
+# Needs repo secret CF_API_KEY and repo variable CF_PROJECT_ID (Settings -> Secrets and variables -> Actions).
+# Without them it skips with a notice, so releases never fail because of CurseForge.
+name: CurseForge upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to upload (e.g. v0.15.0)"
+        required: true
+      dry_run:
+        description: "Look up the game version and show the request, but don't upload"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      CF_API_KEY: ${{ secrets.CF_API_KEY }}
+      CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+      CF_GAME_VERSION_ID: ${{ vars.CF_GAME_VERSION_ID }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check CurseForge settings
+        id: cfg
+        run: |
+          if [ -z "$CF_API_KEY" ] || [ -z "$CF_PROJECT_ID" ]; then
+            echo "::notice::CurseForge upload skipped: set secret CF_API_KEY and variable CF_PROJECT_ID to enable it."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.skip != 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Download the release zip
+        if: steps.cfg.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "XPTrackerLogger-${TAG}-forever.zip"
+
+      - name: Upload to CurseForge
+        if: steps.cfg.outputs.skip != 'true'
+        run: |
+          python tools/curseforge_upload.py --zip "XPTrackerLogger-${TAG}-forever.zip" --tag "$TAG" \
+            ${{ inputs.dry_run && '--dry-run' || '' }}

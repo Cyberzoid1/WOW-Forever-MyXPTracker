@@ -20,6 +20,8 @@ jobs:
           for f in tests/fixtures/*.lua; do python tests/run_sim.py --fixture "$f"; done
       - name: Importer finds WoW wherever it's installed
         run: python -m unittest tests/test_import_paths.py -v
+      - name: CurseForge upload helper
+        run: python -m unittest tests/test_curseforge.py -v
       - name: Importer smoke test
         run: |
           for f in tests/fixtures/*.lua; do

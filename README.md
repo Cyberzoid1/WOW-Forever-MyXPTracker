@@ -101,9 +101,15 @@ Database tables: `characters`, `xp_events`, `xp_rollups`, `levels`, `imports`, a
       python tests/run_sim.py
       python tests/run_sim.py --fixture tests/fixtures/savedvars_2026-11-19_lvl37_session.lua
 
-- **Releasing:** bump `## Version` in `XPTrackerLogger/XPTrackerLogger.toc`, add a line to `CHANGELOG.md`,
-  then push a tag: `git tag v0.14.0 && git push origin v0.14.0`. GitHub Actions runs the tests, builds
-  `XPTrackerLogger-v0.14.0-forever.zip` and publishes the release that WowUp installs from.
+- **Releasing:** bump `## Version` in `XPTrackerLogger/XPTrackerLogger.toc`, add a `## vX.Y.Z` section to
+  `CHANGELOG.md`, then push a tag: `git tag v0.15.0 && git push origin v0.15.0`. GitHub Actions runs the tests,
+  builds `XPTrackerLogger-v0.15.0-forever.zip`, publishes the release that WowUp installs from, and uploads the
+  same zip to CurseForge with that version's changelog.
+- **CurseForge:** the upload needs the repo secret `CF_API_KEY` (a CurseForge API token) and the repo variable
+  `CF_PROJECT_ID` (Settings -> Secrets and variables -> Actions); without them it's skipped. The file is tagged
+  with the WoW Forever game version; if CurseForge names it differently than expected, set the variable
+  `CF_GAME_VERSION_ID`. To upload an existing release: Actions -> CurseForge upload -> Run workflow
+  (tick "dry run" to check first).
 
 ## License
 MIT

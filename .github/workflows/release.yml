@@ -1,5 +1,5 @@
 # Push a tag like v0.13.0 -> builds XPTrackerLogger-v0.13.0-forever.zip and publishes a GitHub release.
-# WowUp (Install from URL / WowUp Hub) picks up releases from here.
+# WowUp (Install from URL / WowUp Hub) picks up releases from here; curseforge.yml then uploads the same zip.
 name: Release
 
 on:
@@ -45,3 +45,10 @@ jobs:
         with:
           files: XPTrackerLogger-${{ github.ref_name }}-forever.zip
           generate_release_notes: true
+
+  curseforge:
+    needs: release
+    uses: ./.github/workflows/curseforge.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
